@@ -2,8 +2,8 @@
 
 The [README](README.md) guides the project's design and scope. This guide records the
 development decisions made so far and the checks contributors should expect. The project
-is still in planning. Build, test and documentation commands will be added here as they
-are implemented and verified on Linux.
+is still in planning. The commands and build files described below are planned and have
+yet to be implemented and verified on Linux.
 
 ## Agreed development tools
 
@@ -12,6 +12,8 @@ are implemented and verified on Linux.
 | Platform | Native Linux on Debian and Ubuntu | Develop and verify the same application on both distributions. |
 | Language | C++20 | Use a common language baseline across both distributions without requiring C++23 features. |
 | Build | CMake | Describe the application and test builds together and keep generated files outside the source tree. |
+| Development commands | GNU Make | Provide short, discoverable commands from the repository root. |
+| Dependencies | APT and CMake | Install distribution packages with APT and locate the required libraries during CMake configuration. |
 | Automated tests | GoogleTest | Express expected behavior, share test fixtures and identify individual failing cases. |
 | Formatting | Clang-Format | Apply a consistent style to C++ source files and headers. |
 | Static analysis | Clang-Tidy | Detect likely defects and enforce agreed coding conventions. |
@@ -25,6 +27,84 @@ target becomes a supported platform only after verification.
 Keep development tools out of the daemon's runtime requirements. Formatting and lint
 checks should leave the working tree unchanged. Run automatic fixes separately so their
 effects can be reviewed.
+
+## Project metadata and versioning
+
+Define the project name, description and application version in the root
+`CMakeLists.txt` using CMake's `project()` command. The [license](LICENSE) records
+the project's MIT terms.
+
+Start at **`0.1.0`** and follow [Semantic Versioning](https://semver.org/).
+During initial development, `0.y.z` interfaces may change. From `1.0.0` onward,
+increment the major version for incompatible changes, the minor version for compatible
+additions and the patch version for compatible fixes. Consider policy syntax, configuration,
+CLI behavior and persistent data formats when assessing compatibility.
+
+Maintain the application version in one place. Use CMake's `PROJECT_VERSION` to generate
+a header in the build directory for the CLI and daemon. Use the same value for Doxygen
+and the application version in future Debian packages. Track Debian packaging revisions
+separately. For example, `0.1.0-1` and `0.1.0-2` can both package Echo Ferret `0.1.0`.
+
+## Development commands
+
+The root `GNUmakefile` will provide the following shortcuts. **Running `make` with no
+arguments will display `make help`** so contributors can discover available commands.
+Keep compilation rules in CMake and generated build files under `build/`.
+
+| Planned command | Purpose |
+| --- | --- |
+| `make help` | List available commands and their purposes. |
+| `make doctor` | Report installed, missing and incompatible development dependencies without changing the system. |
+| `make configure` | Configure the development build with CMake. |
+| `make build` | Configure as needed and compile the application. |
+| `make debug` | Build with debugging information. |
+| `make release` | Build optimized executables locally. |
+| `make run` | Run the development build locally. |
+| `make test` | Build the required targets and run the default automated tests. |
+| `make test-unit` | Run the unit tests. |
+| `make test-integration` | Run the integration tests. |
+| `make coverage` | Measure combined unit and integration coverage against the [coverage policy](#coverage-policy). |
+| `make sanitize` | Run tests with sanitizers enabled. |
+| `make format` | Apply Clang-Format to project sources and headers. |
+| `make format-check` | Check formatting without rewriting files. |
+| `make lint` | Run Clang-Tidy without applying fixes. |
+| `make lint-fix` | Apply available Clang-Tidy fixes for review. |
+| `make docs-check` | Validate source documentation and fail on Doxygen warnings. |
+| `make docs` | Generate the HTML reference in the build directory. |
+| `make check` | Check formatting, lint, documentation, compilation, tests and coverage. |
+| `make clean` | Remove project-generated build output. |
+| `make package` | Build a local Debian package once packaging is available. |
+
+Commands should handle their prerequisites. For example, `make test` should configure
+and build what it needs before running the tests. Keep installation, deployment and
+publication separate from building, checking and packaging.
+
+## Dependency management
+
+Use APT to install development packages on Debian and Ubuntu. Track package names in
+version-controlled, machine-readable manifests so contributors and `make doctor` can
+use the same lists. Group the planned manifests by task.
+
+| Manifest | Contents |
+| --- | --- |
+| `dependencies/build.txt` | Compiler, build tools and library development headers |
+| `dependencies/test.txt` | GoogleTest and other test and coverage tools |
+| `dependencies/quality.txt` | Clang-Format and Clang-Tidy |
+| `dependencies/documentation.txt` | Doxygen and documentation tools |
+
+Use CMake to discover installed libraries with `find_package()` where available and
+link them to the targets that use them. Require GoogleTest only when building tests.
+Report missing or incompatible dependencies clearly. Configuration, builds and tests
+must never silently download, install or upgrade dependencies.
+
+Specify minimum supported versions and verify compatibility on both distributions.
+APT may resolve different versions on each. The manifests list requirements and do
+not lock the full dependency tree to exact versions.
+
+For [native Debian distribution](README.md#deployment-and-distribution), keep
+`debian/control` build requirements consistent with the development manifests.
+Declare runtime dependencies separately so installing the daemon brings in the
+libraries it needs without requiring the development toolchain.
 
 ## First development milestone
 
@@ -159,8 +239,8 @@ reference files to the build directory and keep them out of version control.
   coverage. Candidates include LLVM source-based coverage and GCC with gcov and gcovr.
 - Choose tool versions, formatting and naming conventions, lint rules and compiler
   warning policy. The zero-warning requirement above applies to documentation.
-- Settle test execution, mocking, sanitizer configurations and CMake target names.
-  CTest and GoogleMock are candidates. Document the verified workflow during setup.
+- Choose the test runner, mocking tools and sanitizer configurations behind the
+  [development commands](#development-commands). CTest and GoogleMock are candidates.
 
 ### Application design
 
