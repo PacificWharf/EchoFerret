@@ -57,6 +57,9 @@ compile_commands.json
 *.bak
 *.swp
 
+# Local maintainer instructions
+/AGENTS.md
+
 # vcpkg
 vcpkg_installed/
 
