@@ -60,6 +60,9 @@ compile_commands.json
 # Local maintainer instructions
 /AGENTS.md
 
+# Local Codex attachments
+/.codex-attachments/
+
 # vcpkg
 vcpkg_installed/
 
