@@ -12,10 +12,10 @@ Echo Ferret is in early development. The CLI currently prints the application ve
 
 ### Try the version command
 
-Building the CLI requires GNU Make and a C++20 compiler. If you need these tools on Debian or Ubuntu, install `build-essential`, which provides GNU Make and G++.
+Building the CLI requires GNU Make, CMake and a C++20 compiler. On Debian or Ubuntu, install the build dependencies with APT.
 
 ```sh
-sudo apt install build-essential
+sudo apt install build-essential cmake
 ```
 
 From the project root, build and run the CLI as your regular user.
@@ -26,7 +26,7 @@ $ ./build/echoferret version
 0.1.0
 ```
 
-The build stays in the project directory. See [DEVELOPMENT.md](DEVELOPMENT.md) for build details.
+The build stays in the project directory. Run `make doctor` for a full dependency report. See [DEVELOPMENT.md](DEVELOPMENT.md) for build details.
 
 ## Objectives
 

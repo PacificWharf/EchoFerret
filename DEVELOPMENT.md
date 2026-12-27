@@ -55,21 +55,21 @@ separately. For example, `0.1.0-1` and `0.1.0-2` can both package Echo Ferret `0
 ## Development commands
 
 Run **`make`** or **`make help`** in the project root to list available commands.
-`make build` builds the CLI. If CMake is absent, a temporary GNU Make rule reads
-the version from `CMakeLists.txt`, generates `build/version.hpp` and compiles the
-single source file directly with a C++20 compiler.
-This path has been tested with G++ on Ubuntu. The CMake build still needs verification.
+`make build` runs `check-build-deps` before configuring and building the CLI with
+CMake. A failed check stops the build before configuration. The CMake build still
+needs verification.
 
 Run `./build/echoferret version` to print the version number and exit successfully.
 Missing, unknown or extra arguments print usage to standard error and exit with status 2.
 
-Only `make help` and `make build` are available today. The remaining commands below,
-including the [GoogleTest and CTest workflow](#testing), are planned.
+The available targets are `help`, `doctor`, `check-build-deps` and `build`. The remaining
+commands below, including the [GoogleTest and CTest workflow](#testing), are planned.
 
 | Command | Purpose |
 | --- | --- |
 | `make help` | List available commands and their purposes. |
-| `make doctor` | Report installed, missing and incompatible development dependencies without changing the system. |
+| `make doctor` | Check build packages and commands without changing the system. |
+| `make check-build-deps` | Run the same checks quietly before building. |
 | `make configure` | Configure the development build with CMake. |
 | `make build` | Configure as needed and compile the application. |
 | `make debug` | Build with debugging information. |
@@ -97,18 +97,30 @@ publication separate from building, checking and packaging.
 
 ## Dependency management
 
-The planned `make doctor` command will run a read-only prerequisite check. Developers
-without GNU Make will be able to run the same check from the repository root with
-`/bin/sh scripts/doctor.sh`. Keep the checker independent of the tools it checks so
-it can report missing dependencies without installing anything.
+Run `make doctor` from the project root, or `/bin/sh scripts/doctor.sh` if Make is
+missing. The script reads two build manifests. It checks installed package versions
+with `dpkg-query`, then uses `command -v` to locate the required commands on `PATH`.
+Minimum version checks are planned.
 
-Use APT to install development packages on Debian and Ubuntu. Track package names in
-version-controlled, machine-readable manifests so contributors and `make doctor` can
-use the same lists. Group the planned manifests by task.
+| Build manifest | What to list |
+| --- | --- |
+| [dependencies/build.txt](dependencies/build.txt) | One Debian package name per line, such as `build-essential`. |
+| [dependencies/build-commands.txt](dependencies/build-commands.txt) | One required command name per line, such as `make` or `g++`. |
+
+When adding a build dependency, list the package and any commands the build needs
+in the corresponding files. One package can provide several commands. The script
+skips blank lines and fails if either file is missing, unreadable or empty.
+
+`make check-build-deps` calls `/bin/sh scripts/doctor.sh --quiet`. It prints nothing
+on success. If a dependency is missing, the script prints a short message on standard
+error directing you to `make doctor`. Quiet mode preserves the exit status.
+
+Use APT to install development packages on Debian and Ubuntu. Keep package names
+separate from command names so the package lists can be used with APT. The following
+package manifests are planned. Add a matching `-commands.txt` file as needed.
 
 | Manifest | Contents |
 | --- | --- |
-| `dependencies/build.txt` | Compiler, build tools and library development headers |
 | `dependencies/test.txt` | GoogleTest and other test and coverage tools |
 | `dependencies/quality.txt` | Clang-Format and Clang-Tidy |
 | `dependencies/documentation.txt` | Doxygen and documentation tools |
@@ -126,6 +138,30 @@ For [native Debian distribution](README.md#deployment-and-distribution), keep
 `debian/control` build requirements consistent with the development manifests.
 Declare runtime dependencies separately so installing the daemon brings in the
 libraries it needs without requiring the development toolchain.
+
+## Exit codes
+
+### Shell scripts run by Make
+
+All project shell scripts that GNU Make runs must return **0 on success** and
+**2 on any failure**, including invalid arguments. This matches the status GNU Make
+returns when running a recipe. Explain the cause of a failure in the output.
+
+For example, `scripts/doctor.sh` returns 0 only when every dependency check passes.
+A missing dependency, an unreadable or empty manifest, or a failed package query
+returns 2. The same codes apply to `--quiet`, `make doctor` and `make check-build-deps`.
+
+### Application CLI
+
+The current `echoferret version` command uses only 0 and 2. Use the following
+codes for future CLI checks.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | All checks passed. |
+| 1 | Checks completed and found a problem. |
+| 2 | Invalid command-line usage. |
+| 3 | Execution or verification failed. |
 
 ## First development milestone
 

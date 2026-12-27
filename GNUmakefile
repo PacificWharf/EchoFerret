@@ -1,22 +1,16 @@
 .DEFAULT_GOAL := help
-.PHONY: help build
+.PHONY: help build doctor check-build-deps
 
 help:
 	@echo "make build   Build the CLI in build/"
+	@echo "make doctor  Check build dependencies"
 
-VERSION := $(shell awk '$$1 == "VERSION" {print $$2}' CMakeLists.txt)
+doctor:
+	@/bin/sh scripts/doctor.sh
 
-ifneq ($(shell command -v cmake),)
-build:
+check-build-deps:
+	@/bin/sh scripts/doctor.sh --quiet
+
+build: check-build-deps
 	cmake -S . -B build
 	cmake --build build
-else
-# Temporary bootstrap for the single-file CLI until CMake is installed.
-build: build/echoferret
-
-build/echoferret: src/main.cpp src/version.hpp.in CMakeLists.txt GNUmakefile
-	test -n "$(VERSION)"
-	mkdir -p build
-	sed 's/@PROJECT_VERSION@/$(VERSION)/g' src/version.hpp.in > build/version.hpp
-	$(CXX) -std=c++20 -Ibuild src/main.cpp -o $@
-endif
