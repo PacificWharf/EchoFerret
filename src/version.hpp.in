@@ -1,0 +1,12 @@
+/**
+ * @file
+ * @brief Provides the application version selected at build time.
+ */
+#pragma once
+
+/// Echo Ferret application code.
+namespace echoferret
+{
+    /// Semantic version shared by the application executables.
+    inline constexpr char version[] = "@PROJECT_VERSION@";
+}

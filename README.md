@@ -8,7 +8,25 @@ Rather than relying exclusively on known attack signatures or vulnerabilities, E
 
 ## Project Status
 
-Echo Ferret is in the initial planning and development stage. The capabilities and architecture described in this document represent the intended direction of the project, not a claim of existing functionality. Installation instructions, supported platforms, configuration schemas, and command-line interfaces will be documented as they are implemented and tested.
+Echo Ferret is in early development. The CLI currently prints the application version. The monitoring capabilities and daemon architecture described below are planned.
+
+### Try the version command
+
+Building the CLI requires GNU Make and a C++20 compiler. If you need these tools on Debian or Ubuntu, install `build-essential`, which provides GNU Make and G++.
+
+```sh
+sudo apt install build-essential
+```
+
+From the project root, build and run the CLI as your regular user.
+
+```console
+$ make build
+$ ./build/echoferret version
+0.1.0
+```
+
+The build stays in the project directory. See [DEVELOPMENT.md](DEVELOPMENT.md) for build details.
 
 ## Objectives
 
@@ -235,7 +253,7 @@ Local operation should be sufficient for initial deployments. Structured output,
 
 ## Technical Direction
 
-Echo Ferret is intended to be a native Linux application written in C++ and built using CMake. The initial development target is proposed to be Debian-based Linux on x86-64, with additional distributions and architectures considered as the project matures. The C++ language standard and minimum supported operating system versions have not yet been finalized.
+Echo Ferret uses C++20 and targets Debian and Ubuntu on x86-64. CMake is the intended build system. Minimum supported operating system versions remain open.
 
 Potential Linux interfaces and supporting technologies include:
 

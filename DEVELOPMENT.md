@@ -2,8 +2,7 @@
 
 The [README](README.md) guides the project's design and scope. This guide records the
 development decisions made so far and the checks contributors should expect. The project
-is still in planning. The commands and build files described below are planned and have
-yet to be implemented and verified on Linux.
+currently builds a CLI with one command, `echoferret version`. Monitoring remains planned.
 
 ## Agreed development tools
 
@@ -12,21 +11,29 @@ yet to be implemented and verified on Linux.
 | Platform | Native Linux on Debian and Ubuntu | Develop and verify the same application on both distributions. |
 | Language | C++20 | Use a common language baseline across both distributions without requiring C++23 features. |
 | Build | CMake | Describe the application and test builds together and keep generated files outside the source tree. |
+| Development scripts | POSIX-compatible `/bin/sh` | Allow developers to check prerequisites even before installing GNU Make. |
 | Development commands | GNU Make | Provide short, discoverable commands from the repository root. |
 | Dependencies | APT and CMake | Install distribution packages with APT and locate the required libraries during CMake configuration. |
-| Automated tests | GoogleTest | Express expected behavior, share test fixtures and identify individual failing cases. |
+| Application tests | C++20 and GoogleTest | Write unit, integration and end-to-end tests in the same language as the application. |
+| Test discovery and execution | CTest | Use CMake's GoogleTest integration to discover and run individual tests. |
 | Formatting | Clang-Format | Apply a consistent style to C++ source files and headers. |
 | Static analysis | Clang-Tidy | Detect likely defects and enforce agreed coding conventions. |
 | Source documentation | Doxygen | Check documentation during development and generate a browsable reference. |
 
-C++20 settles the language choice left open in the README's
-[technical direction](README.md#technical-direction). The initial architecture target is
-x86-64. Minimum supported distribution and tool versions remain open. A development
-target becomes a supported platform only after verification.
+The initial architecture target is x86-64. The build file requests CMake 3.13 or
+newer. Minimum supported distribution and tool versions remain open pending verification.
 
-Keep development tools out of the daemon's runtime requirements. Formatting and lint
-checks should leave the working tree unchanged. Run automatic fixes separately so their
-effects can be reviewed.
+Formatting and lint checks should leave the working tree unchanged. Run automatic
+fixes separately so their effects can be reviewed.
+
+## Daemon runtime requirements
+
+Design the installed daemon to run without a shell, Make, CMake or a compiler.
+Configure systemd to start the compiled executable directly. Use native Linux and
+POSIX interfaces or established libraries wherever available. For example, read file
+metadata through a system call instead of invoking a shell to parse command output.
+This keeps runtime dependencies small and avoids interpreting collected data as
+shell syntax. Development and package maintenance scripts may use a shell.
 
 ## Project metadata and versioning
 
@@ -47,11 +54,19 @@ separately. For example, `0.1.0-1` and `0.1.0-2` can both package Echo Ferret `0
 
 ## Development commands
 
-The root `GNUmakefile` will provide the following shortcuts. **Running `make` with no
-arguments will display `make help`** so contributors can discover available commands.
-Keep compilation rules in CMake and generated build files under `build/`.
+Run **`make`** or **`make help`** in the project root to list available commands.
+`make build` builds the CLI. If CMake is absent, a temporary GNU Make rule reads
+the version from `CMakeLists.txt`, generates `build/version.hpp` and compiles the
+single source file directly with a C++20 compiler.
+This path has been tested with G++ on Ubuntu. The CMake build still needs verification.
 
-| Planned command | Purpose |
+Run `./build/echoferret version` to print the version number and exit successfully.
+Missing, unknown or extra arguments print usage to standard error and exit with status 2.
+
+Only `make help` and `make build` are available today. The remaining commands below,
+including the [GoogleTest and CTest workflow](#testing), are planned.
+
+| Command | Purpose |
 | --- | --- |
 | `make help` | List available commands and their purposes. |
 | `make doctor` | Report installed, missing and incompatible development dependencies without changing the system. |
@@ -60,9 +75,10 @@ Keep compilation rules in CMake and generated build files under `build/`.
 | `make debug` | Build with debugging information. |
 | `make release` | Build optimized executables locally. |
 | `make run` | Run the development build locally. |
-| `make test` | Build the required targets and run the default automated tests. |
+| `make test` | Build the required targets and run all default unit, integration and end-to-end tests through CTest. |
 | `make test-unit` | Run the unit tests. |
 | `make test-integration` | Run the integration tests. |
+| `make test-e2e` | Run the end-to-end tests against the compiled executables. |
 | `make coverage` | Measure combined unit and integration coverage against the [coverage policy](#coverage-policy). |
 | `make sanitize` | Run tests with sanitizers enabled. |
 | `make format` | Apply Clang-Format to project sources and headers. |
@@ -80,6 +96,11 @@ and build what it needs before running the tests. Keep installation, deployment 
 publication separate from building, checking and packaging.
 
 ## Dependency management
+
+The planned `make doctor` command will run a read-only prerequisite check. Developers
+without GNU Make will be able to run the same check from the repository root with
+`/bin/sh scripts/doctor.sh`. Keep the checker independent of the tools it checks so
+it can report missing dependencies without installing anything.
 
 Use APT to install development packages on Debian and Ubuntu. Track package names in
 version-controlled, machine-readable manifests so contributors and `make doctor` can
@@ -121,6 +142,10 @@ The initial application reports findings without changing the monitored system.
 
 ## Testing
 
+Write automated application tests in C++20 using GoogleTest. Register test cases
+with CTest through CMake's GoogleTest integration so failures identify the individual
+case. Reserve POSIX shell scripts for development tasks such as checking prerequisites.
+
 | Test type | What to verify |
 | --- | --- |
 | Unit | Exercise policy and permission logic with controlled inputs, including boundary cases and simulated operating system failures. |
@@ -131,6 +156,26 @@ The initial application reports findings without changing the monitored system.
 Default tests must run without elevation, real credentials or production services. Never
 change production accounts, groups, data or live system configuration. Clean up only
 resources created by the test.
+
+### End-to-end CLI tests
+
+Use a reusable C++ helper to launch the executable from the current build directly,
+without a shell. Pass arguments individually and capture standard output, standard
+error and exit status separately. Keep assertions in the test cases so the expected
+behavior is easy to read. Share C++ helpers for temporary files and cleanup where needed.
+
+The first GoogleTest cases should cover all four invocations below.
+Obtain the expected version from CMake's `PROJECT_VERSION`. Compare output exactly,
+including the final newline.
+
+| Invocation | Standard output | Standard error | Exit status |
+| --- | --- | --- | --- |
+| `echoferret version` | Project version followed by a newline | Empty | 0 |
+| `echoferret` | Empty | `Usage: echoferret version\n` | 2 |
+| `echoferret unknown` | Empty | `Usage: echoferret version\n` | 2 |
+| `echoferret version extra` | Empty | `Usage: echoferret version\n` | 2 |
+
+### Choosing test cases
 
 Assert the expected result for each case. For example, a test of the Unix write bit for
 others should include all three modes below.
@@ -148,7 +193,8 @@ an account's effective access requires additional checks beyond these mode bits.
 ## Coverage policy
 
 Aim for **100% coverage of maintained application code** across the combined unit and
-integration suites. Measure each objective independently.
+integration suites. End-to-end tests verify the compiled application separately and
+do not contribute to these percentages. Measure each objective independently.
 
 | Objective | Target |
 | --- | --- |
@@ -239,8 +285,7 @@ reference files to the build directory and keep them out of version control.
   coverage. Candidates include LLVM source-based coverage and GCC with gcov and gcovr.
 - Choose tool versions, formatting and naming conventions, lint rules and compiler
   warning policy. The zero-warning requirement above applies to documentation.
-- Choose the test runner, mocking tools and sanitizer configurations behind the
-  [development commands](#development-commands). CTest and GoogleMock are candidates.
+- Choose mocking tools and sanitizer configurations. GoogleMock remains a candidate.
 
 ### Application design
 
