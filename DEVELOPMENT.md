@@ -15,6 +15,7 @@ currently builds a CLI with one command, `echoferret version`. Monitoring remain
 | Development commands | GNU Make | Provide short, discoverable commands from the repository root. |
 | Dependencies | APT and CMake | Install distribution packages with APT and locate the required libraries during CMake configuration. |
 | Application tests | C++20 and GoogleTest | Write unit, integration and end-to-end tests in the same language as the application. |
+| Mocking | GoogleMock | Verify which calls a component makes and control the results its dependencies return. |
 | Test discovery and execution | CTest | Use CMake's GoogleTest integration to discover and run individual tests. |
 | Formatting | Clang-Format | Apply a consistent style to C++ source files and headers. |
 | Static analysis | Clang-Tidy | Detect likely defects and enforce agreed coding conventions. |
@@ -91,7 +92,7 @@ are planned.
 | `make test` | Build the CLI and tests in `build-test/` and run the default suite through CTest. |
 | `make test-unit` | Run the unit tests. |
 | `make test-integration` | Run the integration tests. |
-| `make test-e2e` | Run tests that require a separate process, such as daemon lifecycle tests. |
+| `make test-e2e` | Run a small set of representative workflows against the assembled application. |
 | `make coverage` | Measure combined unit and integration coverage against the [coverage policy](#coverage-policy). |
 | `make sanitize` | Run tests with sanitizers enabled. |
 | `make format` | Apply Clang-Format to project sources and headers. |
@@ -190,6 +191,11 @@ Keep `main()` limited to passing arguments to the application, writing the
 returned text to `std::cout` and `std::cerr`, and returning the exit code.
 Keep validation, command selection, business logic, formatting and error
 handling in independently testable functions.
+
+When a command needs an application service, pass that dependency to the
+handler so production code can supply the real service and unit tests can
+supply a mock. Introduce dependencies as commands need them. The `version`
+command needs no service.
 
 ### Naming conventions
 
@@ -321,6 +327,10 @@ A missing GoogleTest package stops `make test` before configuration.
 `make build` checks only the build group and sets `BUILD_TESTING=OFF` in
 `build/`. Testing is also off by default when configuring CMake directly.
 
+GoogleMock is the project's mocking framework. The current version test
+needs only GoogleTest. Add GoogleMock to the test dependencies and link it
+to the relevant test target when the first test needs a mock.
+
 ### Installing missing packages
 
 When a completed check finds missing packages, `make doctor` prints a reminder
@@ -435,9 +445,9 @@ case. Reserve POSIX shell scripts for development tasks such as checking prerequ
 
 | Test type | What to verify |
 | --- | --- |
-| Unit | Test parsing, formatting, policy and permission logic in isolation. Cover boundary cases and simulated operating system failures. |
-| Integration | Exercise CLI components together in process. Use temporary files, directories and isolated test identities for Linux integration tests. |
-| End-to-end | Reserve separate processes for behavior that requires them, such as daemon startup, signal handling and shutdown. |
+| Unit | Test parsing, formatting, policy and permission logic with controlled inputs. Cover boundary cases and simulate failures, including operating system errors. |
+| Integration | Verify real interactions and side effects using isolated resources such as temporary files, databases and test identities. |
+| End-to-end | Exercise a few key paths through the assembled application, such as a policy lookup or daemon startup, signal handling and shutdown. |
 | Privileged system | Run cases requiring elevated privileges only in a separate, approved, disposable Linux environment. |
 
 Default tests must run without elevation, real credentials or production services. Never
@@ -474,13 +484,22 @@ need no execution handler. Use test handlers to verify that dispatch forwards
 the parsed values unchanged to the selected handler and that parse errors
 invoke no handler. Test help, result formatting and diagnostics separately.
 
-### In-process CLI tests
+### In-process CLI unit tests
 
 Call the [CLI application](#cli-application-and-entry-point) directly from
-GoogleTest. This exercises parsing, dispatch and formatting together without
-launching a subprocess or capturing console output. Compare all three fields
-of `CliResult` exactly, including empty strings and final newlines. Obtain
-the expected version from CMake's `PROJECT_VERSION`.
+GoogleTest with the real parser, dispatcher and formatters. Mock the
+application services with GoogleMock. Verify which operation the CLI
+requests, the exact arguments and the number of calls. For invalid input
+or help requests, verify that the CLI never calls the operation.
+
+For example, a test of the planned `policies show 20 --format json` command
+would expect one policy lookup with the integer ID `20`. Have the mock return
+policy data in one case and a lookup failure in another. Check how the CLI
+formats each result and selects the exit code. An invalid ID should produce
+a usage error with zero lookups.
+
+Compare all three fields of `CliResult` exactly, including empty strings and
+final newlines. Obtain the expected version from CMake's `PROJECT_VERSION`.
 
 The cases below describe the [planned CLI](#cli-design). Until help is
 implemented, missing, unknown or extra arguments produce empty standard output,
@@ -499,6 +518,17 @@ implemented, missing, unknown or extra arguments produce empty standard output,
 Test that unsupported aliases return 2. When the first command group is added,
 verify that invoking it alone matches its explicit help output. Cover valid and
 unknown nested help paths without starting the daemon or running the operation.
+
+### Service and integration tests
+
+Give each service its own unit tests for business rules and error handling.
+For example, a policy service test can mock the repository to simulate a
+storage failure. Give the repository its own unit tests and use integration
+tests with an isolated database to verify what it actually reads or writes.
+
+Use end-to-end tests to check that the real components work together on
+representative paths. Keep exhaustive combinations of inputs and failures
+in the unit and integration suites.
 
 ### Manual CLI checks
 
@@ -527,9 +557,10 @@ an account's effective access requires additional checks beyond these mode bits.
 ## Coverage policy
 
 Aim for **100% coverage of maintained application logic** across the combined
-unit and integration suites, including in-process CLI tests. Manual checks and
-end-to-end tests do not contribute to these percentages. Measure each objective
-independently.
+unit and integration suites, including in-process CLI unit tests. A call to
+a mock gives no coverage of the real service implementation. Manual checks
+and end-to-end tests do not contribute to these percentages. Measure each
+objective independently.
 
 | Objective | Target |
 | --- | --- |
@@ -626,7 +657,7 @@ reference files to the build directory and keep them out of version control.
   coverage. Candidates include LLVM source-based coverage and GCC with gcov and gcovr.
 - Choose tool versions, formatting and naming conventions, lint rules and compiler
   warning policy. The zero-warning requirement above applies to documentation.
-- Choose mocking tools and sanitizer configurations. GoogleMock remains a candidate.
+- Choose sanitizer configurations.
 
 ### Application design
 
