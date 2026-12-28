@@ -1,9 +1,10 @@
 .DEFAULT_GOAL := help
 MAKEFLAGS += --no-print-directory
-.PHONY: help build doctor check-build-deps
+.PHONY: help build test doctor check-build-deps check-test-deps
 
 help:
 	@echo "make build              Build the CLI in build/"
+	@echo "make test               Build and run the tests in build-test/"
 	@echo "make doctor             Check all development dependencies"
 	@echo "make doctor -- --build  Check build dependencies only"
 	@echo "make doctor -- --test   Check test dependencies only"
@@ -34,6 +35,14 @@ endif
 check-build-deps:
 	@/bin/sh scripts/doctor.sh --build --quiet
 
+check-test-deps:
+	@/bin/sh scripts/doctor.sh --build --test --quiet
+
 build: check-build-deps
-	cmake -S . -B build
+	cmake -S . -B build -DBUILD_TESTING=OFF
 	cmake --build build
+
+test: check-test-deps
+	cmake -S . -B build-test -DBUILD_TESTING=ON
+	cmake --build build-test
+	ctest --test-dir build-test --output-on-failure --no-tests=error

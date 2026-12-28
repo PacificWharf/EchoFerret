@@ -20,8 +20,10 @@ currently builds a CLI with one command, `echoferret version`. Monitoring remain
 | Static analysis | Clang-Tidy | Detect likely defects and enforce agreed coding conventions. |
 | Source documentation | Doxygen | Check documentation during development and generate a browsable reference. |
 
-The initial architecture target is x86-64. The build file requests CMake 3.13 or
-newer. Minimum supported distribution and tool versions remain open pending verification.
+The initial architecture target is x86-64. The CLI build requests CMake 3.13 or
+newer. Test builds require CMake and CTest 3.20 or newer to use
+[`ctest --test-dir`](https://cmake.org/cmake/help/v3.20/manual/ctest.1.html).
+Minimum supported distribution versions remain open pending verification.
 
 Formatting and lint checks should leave the working tree unchanged. Run automatic
 fixes separately so their effects can be reviewed.
@@ -67,9 +69,9 @@ The current CLI prints usage to standard error and exits with status 2 for missi
 unknown or extra arguments. The [planned CLI](#cli-design) changes the behavior
 when invoked without arguments.
 
-The available commands are `help`, `doctor`, `doctor fix`, `check-build-deps` and
-`build`. The remaining commands below, including the
-[GoogleTest and CTest workflow](#testing), are planned.
+The available commands are `help`, `doctor`, `doctor fix`, `check-build-deps`,
+`check-test-deps`, `build` and [`test`](#testing). The remaining commands below
+are planned.
 
 | Command | Purpose |
 | --- | --- |
@@ -80,12 +82,13 @@ The available commands are `help`, `doctor`, `doctor fix`, `check-build-deps` an
 | `make doctor fix` | Offer to install missing development packages after confirmation. |
 | `make doctor fix -- --test` | Limit the installation offer and recheck to test dependencies. |
 | `make check-build-deps` | Check build dependencies quietly before building. |
+| `make check-test-deps` | Check both build and test dependencies quietly before testing. |
 | `make configure` | Configure the development build with CMake. |
 | `make build` | Configure as needed and compile the application. |
 | `make debug` | Build with debugging information. |
 | `make release` | Build optimized executables locally. |
 | `make run` | Run the development build locally. |
-| `make test` | Build the required targets and run all default unit, integration and end-to-end tests through CTest. |
+| `make test` | Build the CLI and tests in `build-test/` and run the default suite through CTest. |
 | `make test-unit` | Run the unit tests. |
 | `make test-integration` | Run the integration tests. |
 | `make test-e2e` | Run the end-to-end tests against the compiled executables. |
@@ -300,9 +303,10 @@ into test executables. CTest runs the tests and comes with the existing `cmake` 
 | [dependencies/test.txt](dependencies/test.txt) | `libgtest-dev` provides GoogleTest headers and libraries. |
 | [dependencies/test-commands.txt](dependencies/test-commands.txt) | `ctest` must be available on `PATH` to run the suite. |
 
-The test group covers the extra requirements for the planned `make test`
-workflow. A missing GoogleTest package fails the full report and the test
-check, while `make build` only requires the build group.
+`make check-test-deps` runs `/bin/sh scripts/doctor.sh --build --test --quiet`.
+A missing GoogleTest package stops `make test` before configuration.
+`make build` checks only the build group and sets `BUILD_TESTING=OFF` in
+`build/`. Testing is also off by default when configuring CMake directly.
 
 ### Installing missing packages
 
@@ -398,6 +402,19 @@ An incomplete check cannot establish compliance. Observations never grant author
 The initial application reports findings without changing the monitored system.
 
 ## Testing
+
+Run `make test` from the project root. It checks both dependency groups,
+configures `build-test/` with `BUILD_TESTING=ON` and builds `echoferret` and
+`echoferret_tests`. CMake finds the installed GoogleTest library and registers
+each test with CTest using `gtest_discover_tests()`. CTest prints details for
+failed tests. If a test fails or no tests are discovered, `make test` returns 2.
+
+The first test, [`VersionTest.MatchesProjectVersion`](tests/version_test.cpp),
+compares the generated `echoferret::version` string with `EXPECTED_VERSION`,
+which CMake supplies directly from `PROJECT_VERSION` when compiling the test.
+This checks header generation without running the CLI. We verified clean and
+incremental test builds on Ubuntu 24.04.4 LTS with CMake and CTest 3.28.3,
+G++ 13.3.0 and GoogleTest 1.14.0.
 
 Write automated application tests in C++20 using GoogleTest. Register test cases
 with CTest through CMake's GoogleTest integration so failures identify the individual
