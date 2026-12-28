@@ -43,6 +43,7 @@ load_colors() {
         red=$(tput setaf 1) &&
         green=$(tput setaf 2) &&
         yellow=$(tput setaf 3) &&
+        cyan=$(tput setaf 6) &&
         white=$(tput setaf 7) &&
         reset=$(tput sgr0)
 }
@@ -53,7 +54,16 @@ use_color=no
 if [ "$quiet" = no ] && [ -z "${NO_COLOR:-}" ] &&
     { [ -t 1 ] || [ -t 2 ]; } && load_colors 2>/dev/null; then
     use_color=yes
+    bold=$(tput bold 2>/dev/null) || bold=
 fi
+
+heading() {
+    if [ "$use_color" = yes ] && [ -t 1 ]; then
+        printf '%s%s%s\n' "$bold$cyan" "$1" "$reset"
+    else
+        echo "$1"
+    fi
+}
 
 report() {
     color=
@@ -190,21 +200,21 @@ check_dependencies() {
 
     # Keep packages together and commands together regardless of flag order.
     if [ "$check_build" = yes ]; then
-        echo "Build packages"
+        heading "Build packages"
         check_packages dependencies/build.txt
     fi
     if [ "$check_test" = yes ]; then
-        echo "Test packages"
+        heading "Test packages"
         check_packages dependencies/test.txt
     fi
 
     printf '\n'
     if [ "$check_build" = yes ]; then
-        echo "Build commands on PATH"
+        heading "Build commands on PATH"
         check_commands dependencies/build-commands.txt
     fi
     if [ "$check_test" = yes ]; then
-        echo "Test commands on PATH"
+        heading "Test commands on PATH"
         check_commands dependencies/test-commands.txt
     fi
 }

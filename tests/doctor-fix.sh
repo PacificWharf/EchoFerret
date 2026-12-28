@@ -37,6 +37,8 @@ run_doctor() {
 run_doctor < /dev/null
 test "$status" -eq 2
 test ! -f "$work/requested"
+grep -Fxq 'Test packages' "$work/report"
+grep -Fxq 'Test commands on PATH' "$work/report"
 grep -Fq '[MISSING] example-dev' "$work/report"
 grep -Fq "Run 'make doctor fix' to install missing packages." "$work/report"
 

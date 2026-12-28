@@ -279,8 +279,9 @@ skips blank lines and reports missing, unreadable or empty manifests as errors.
 It continues checking the remaining selected manifests and returns 0 only if
 all selected checks pass. Any failure returns 2.
 
-`make doctor` colors status labels on terminals where `tput` reports at least
-eight colors. `[OK]` is green, `[UNKNOWN]` is yellow, and `[MISSING]` and
+`make doctor` uses color on terminals where `tput` reports at least eight colors.
+Section headings are cyan and bold where supported.
+`[OK]` is green, `[UNKNOWN]` is yellow, and `[MISSING]` and
 `[ERROR]` are red. Package versions and command paths appear in white, including
 the surrounding parentheses. Redirected output stays plain, as does the report
 when `tput` is unavailable. Run `NO_COLOR=1 make doctor` to disable color.
