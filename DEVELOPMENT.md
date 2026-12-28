@@ -104,7 +104,8 @@ publication separate from building, checking and packaging.
 
 The following decisions guide the next CLI changes. Only `echoferret version` is
 implemented today. Keep `version` as the command for printing the version number
-and defer a `--version` alias.
+and defer a `--version` alias. The command groups, options and values below
+illustrate the planned syntax.
 
 ### Commands and help
 
@@ -117,9 +118,9 @@ Do not add `-h`, `--help` or a trailing `help` alias.
 - Running `echoferret` or `echoferret help` displays the same general help.
 - Running `echoferret help version` describes how to use the version command.
 - A command that only groups subcommands displays its own help when invoked
-  alone. For example, if we add a `policy` group, `echoferret policy` and
-  `echoferret help policy` would both list its subcommands. A request such as
-  `echoferret help policy validate` would describe the nested operation.
+  alone. For example, if we add a `policies` group, `echoferret policies` and
+  `echoferret help policies` would both list its subcommands. A request such as
+  `echoferret help policies validate` would describe the nested operation.
 
 Successful help requests write to standard output and return 0. Help must work
 without a running daemon and must never execute the command being described.
@@ -134,6 +135,77 @@ examples and subcommands as applicable. Use summaries for command listings and
 the full entry for detailed help. Registering a command makes it discoverable
 without adding help logic to its handler or maintaining a separate command list.
 
+### Naming conventions
+
+Use lowercase ASCII kebab-case for commands, subcommands and option names.
+Each command name must match `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. Apply the same
+rule to the part of an option name after `--`. Prefer complete, recognizable
+words and established abbreviations such as `config` or `dns`.
+
+- Use nouns for resource groups and verbs for operations. Prefer a hierarchy
+  such as `policies validate` over `validate-policy`. Reserve hyphens for
+  concepts that naturally use multiple words, such as `file-integrity`.
+- Use plural names for collections (`users`, `policies`) and singular names for
+  a single logical resource (`config`). Base this choice on how many instances
+  the application supports, even if only one is currently configured.
+- Give each option one descriptive long name. Use nouns for options that take
+  values (`--config-file`) and generally affirmative names for flags (`--include-resolved`).
+  Use the same name and meaning across commands. Distinguish exact matches
+  (`--severity`) from bounds (`--min-severity`, `--max-depth`).
+- Include measurement units in the value, as in `--timeout 30s`. Define the
+  accepted units when introducing each measurement.
+
+### Argument parsing
+
+Write a small parser using the C++20 standard library. The shared registry lets
+us reuse command lookup for help and execution without adding a parser dependency.
+Keep parsing separate from execution so tests can validate arguments without
+running a command.
+
+```text
+echoferret <command> [subcommands] [positional arguments] [options]
+```
+
+For invocations with a command, resolve the full command path first, then
+consume positional arguments in order.
+Options and flags can appear in any order after the last positional argument.
+For example, `echoferret findings show 123 --format json --verbose` places the
+finding ID before both options. Once options begin, no further command names or
+positional arguments are allowed.
+
+- Match command names, option names and enumerated values case-sensitively.
+  Preserve the original spelling and capitalization of strings and paths.
+- Accept only long options. Reject short forms such as `-v`, aliases and
+  equals-separated forms such as `--format=json`.
+- Use metadata to distinguish Boolean flags, which take no value, from options
+  that consume exactly one separate argument, as in `--format json`.
+  Reserve every argument beginning with `--` for options. In `--format --verbose`,
+  report a missing value for `--format`. A single leading hyphen can be part of
+  a value such as `-10` if the declared type and range permit it.
+- Allow each option or flag at most once per invocation. Reject a second
+  occurrence even if its value matches the first. This catches mistakes that
+  silently overriding a value would hide.
+
+Validate all input before invoking the handler. On a usage error, write a
+diagnostic to standard error and return 2. Identify the offending argument or
+option without exposing sensitive values.
+
+### Collection values
+
+Option metadata determines whether a value is a scalar or a collection. Preserve
+commas in scalar strings such as `--output-file "Reports, 2026.csv"`. Support
+comma-separated collections only for types whose elements cannot contain commas,
+such as integers and enumerations. Collections of arbitrary strings and paths
+remain deferred.
+
+1. Accept one element or a comma-separated list in a single argument. Quote the
+   whole value in the shell if it contains spaces, as in `--severity "moderate, severe"`.
+2. Split on commas and trim whitespace around each element. Reject empty or
+   whitespace-only elements, including those created by leading or trailing commas.
+3. Convert and validate each element according to its declared type. Reject
+   duplicates by comparing the resulting typed values. Identify the option and
+   the duplicate value when safe to display it. Preserve the order of valid elements.
+
 ### Output
 
 Send requested results to standard output and diagnostics to standard error.
@@ -142,8 +214,7 @@ respect `NO_COLOR` and keep redirected output plain. Always convey status in tex
 so the output remains meaningful without color.
 
 Keep command results separate from presentation so a future JSON formatter can
-use the same data as the human-readable output. The JSON schema, option syntax
-and choice of argument parser remain open.
+use the same data as the human-readable output. The JSON schema remains open.
 
 ## Dependency management
 
@@ -248,6 +319,23 @@ case. Reserve POSIX shell scripts for development tasks such as checking prerequ
 Default tests must run without elevation, real credentials or production services. Never
 change production accounts, groups, data or live system configuration. Clean up only
 resources created by the test.
+
+### CLI parser tests
+
+Unit-test the [argument parser](#argument-parsing) with controlled command metadata.
+Check that registered names follow the naming rules. Cover invalid ordering, case
+mismatches, missing values, unsupported syntax and repeated flags or options.
+For collections, test duplicates after type conversion as well as after trimming.
+The examples below assume a severity enumeration and a scalar output path.
+
+| Example input | Expected result |
+| --- | --- |
+| `--severity moderate` | One element |
+| `--severity " moderate , severe "` | Two elements in the supplied order |
+| `--severity moderate --severity severe` | Repeated option error |
+| `--severity "moderate, moderate"` | Duplicate element error after trimming |
+| `--severity "moderate, ,severe"` | Empty element error |
+| `--output-file "Reports, 2026.csv"` | One unchanged scalar string |
 
 ### End-to-end CLI tests
 
