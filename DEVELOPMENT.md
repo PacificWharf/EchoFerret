@@ -181,11 +181,11 @@ handler uses the shared registry to resolve the requested topic.
 
 ### CLI application and entry point
 
-Put CLI behavior in a function that both the executable and GoogleTest can
-call directly. It accepts the arguments after the executable name and returns
-a `CliResult` containing `exit_code`, `stdout_text` and `stderr_text`.
-The parser returns structured data before dispatch. The CLI application
-uses that data to run the command and prepare the final text and exit code.
+The executable and GoogleTest both call `echoferret::run_cli()` from the
+`echoferret_cli` static library. It accepts the arguments after the executable
+name and returns a `CliResult` containing `exit_code`, `stdout_text` and
+`stderr_text`. It currently handles `version` and usage errors. The planned
+parser will supply structured data for command dispatch.
 
 Keep `main()` limited to passing arguments to the application, writing the
 returned text to `std::cout` and `std::cerr`, and returning the exit code.
@@ -585,8 +585,9 @@ objective independently.
 - **Review entry points.** An entry point may qualify for exclusion only when
   it forwards arguments, writes the prepared output and returns the selected
   exit code. Keep it in the source inventory and verify those operations
-  [manually](#manual-cli-checks). The current `src/main.cpp` still validates
-  arguments and selects exit codes, so it remains in scope.
+  [manually](#manual-cli-checks). The CLI entry point in `src/main.cpp`
+  delegates validation and exit code selection to `run_cli()`, which remains
+  in scope for automated coverage.
 - **Account for exclusions.** Exclude third-party code, standard library implementations,
   generated code and test code from application coverage. Each additional exclusion,
   including a qualifying entry point, requires explicit maintainer review, approval
