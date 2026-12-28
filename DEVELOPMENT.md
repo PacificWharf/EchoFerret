@@ -91,7 +91,7 @@ are planned.
 | `make test` | Build the CLI and tests in `build-test/` and run the default suite through CTest. |
 | `make test-unit` | Run the unit tests. |
 | `make test-integration` | Run the integration tests. |
-| `make test-e2e` | Run the end-to-end tests against the compiled executables. |
+| `make test-e2e` | Run tests that require a separate process, such as daemon lifecycle tests. |
 | `make coverage` | Measure combined unit and integration coverage against the [coverage policy](#coverage-policy). |
 | `make sanitize` | Run tests with sanitizers enabled. |
 | `make format` | Apply Clang-Format to project sources and headers. |
@@ -177,6 +177,19 @@ The CLI handles the result. It formats errors, selects the process exit code
 and dispatches validated commands to their handlers. Keep help behavior in the
 application so the parser needs no knowledge of Echo Ferret commands. The help
 handler uses the shared registry to resolve the requested topic.
+
+### CLI application and entry point
+
+Put CLI behavior in a function that both the executable and GoogleTest can
+call directly. It accepts the arguments after the executable name and returns
+a `CliResult` containing `exit_code`, `stdout_text` and `stderr_text`.
+The parser returns structured data before dispatch. The CLI application
+uses that data to run the command and prepare the final text and exit code.
+
+Keep `main()` limited to passing arguments to the application, writing the
+returned text to `std::cout` and `std::cerr`, and returning the exit code.
+Keep validation, command selection, business logic, formatting and error
+handling in independently testable functions.
 
 ### Naming conventions
 
@@ -422,9 +435,9 @@ case. Reserve POSIX shell scripts for development tasks such as checking prerequ
 
 | Test type | What to verify |
 | --- | --- |
-| Unit | Exercise policy and permission logic with controlled inputs, including boundary cases and simulated operating system failures. |
-| Integration | Use temporary files, directories and isolated test identities to check actual Linux behavior and interactions between components. |
-| End-to-end | Exercise built executables, including CLI output, exit status and daemon startup and shutdown as those interfaces become available. |
+| Unit | Test parsing, formatting, policy and permission logic in isolation. Cover boundary cases and simulated operating system failures. |
+| Integration | Exercise CLI components together in process. Use temporary files, directories and isolated test identities for Linux integration tests. |
+| End-to-end | Reserve separate processes for behavior that requires them, such as daemon startup, signal handling and shutdown. |
 | Privileged system | Run cases requiring elevated privileges only in a separate, approved, disposable Linux environment. |
 
 Default tests must run without elevation, real credentials or production services. Never
@@ -461,32 +474,40 @@ need no execution handler. Use test handlers to verify that dispatch forwards
 the parsed values unchanged to the selected handler and that parse errors
 invoke no handler. Test help, result formatting and diagnostics separately.
 
-### End-to-end CLI tests
+### In-process CLI tests
 
-Use a reusable C++ helper to launch the executable from the current build directly,
-without a shell. Pass arguments individually and capture standard output, standard
-error and exit status separately. Keep assertions in the test cases so the expected
-behavior is easy to read. Share C++ helpers for temporary files and cleanup where needed.
+Call the [CLI application](#cli-application-and-entry-point) directly from
+GoogleTest. This exercises parsing, dispatch and formatting together without
+launching a subprocess or capturing console output. Compare all three fields
+of `CliResult` exactly, including empty strings and final newlines. Obtain
+the expected version from CMake's `PROJECT_VERSION`.
 
-The cases below describe the [planned CLI](#cli-design). Until help is implemented,
-invoking `echoferret` without arguments still writes `Usage: echoferret version\n`
-to standard error and returns 2. Update that expectation with the implementation.
-Obtain the expected version from CMake's `PROJECT_VERSION`. Compare output exactly,
-including the final newline.
+The cases below describe the [planned CLI](#cli-design). Until help is
+implemented, missing, unknown or extra arguments produce empty standard output,
+`Usage: echoferret version\n` on standard error and exit code 2.
 
-| Invocation | Standard output | Standard error | Exit status |
+| Arguments after the executable name | `stdout_text` | `stderr_text` | `exit_code` |
 | --- | --- | --- | --- |
-| `echoferret version` | Project version followed by a newline | Empty | 0 |
-| `echoferret` | General help | Empty | 0 |
-| `echoferret help` | Same general help | Empty | 0 |
-| `echoferret help version` | Help for `version` | Empty | 0 |
-| `echoferret help unknown` | Empty | Unknown command diagnostic | 2 |
-| `echoferret unknown` | Empty | Unknown command diagnostic | 2 |
-| `echoferret version extra` | Empty | Unexpected argument diagnostic | 2 |
+| `["version"]` | Project version followed by a newline | Empty | 0 |
+| `[]` | General help | Empty | 0 |
+| `["help"]` | Same general help | Empty | 0 |
+| `["help", "version"]` | Help for `version` | Empty | 0 |
+| `["help", "unknown"]` | Empty | Unknown command diagnostic | 2 |
+| `["unknown"]` | Empty | Unknown command diagnostic | 2 |
+| `["version", "extra"]` | Empty | Unexpected argument diagnostic | 2 |
 
 Test that unsupported aliases return 2. When the first command group is added,
 verify that invoking it alone matches its explicit help output. Cover valid and
 unknown nested help paths without starting the daemon or running the operation.
+
+### Manual CLI checks
+
+After changing the entry point, run `make build` and check a successful command
+and a usage error in the terminal. For example, `./build/echoferret version`
+should print the version on standard output and return 0. Running
+`./build/echoferret unknown` should print a diagnostic on standard error and
+return 2. Redirect the streams separately to verify where the text goes and
+run `echo $?` immediately after each invocation to check the process status.
 
 ### Choosing test cases
 
@@ -505,9 +526,10 @@ an account's effective access requires additional checks beyond these mode bits.
 
 ## Coverage policy
 
-Aim for **100% coverage of maintained application code** across the combined unit and
-integration suites. End-to-end tests verify the compiled application separately and
-do not contribute to these percentages. Measure each objective independently.
+Aim for **100% coverage of maintained application logic** across the combined
+unit and integration suites, including in-process CLI tests. Manual checks and
+end-to-end tests do not contribute to these percentages. Measure each objective
+independently.
 
 | Objective | Target |
 | --- | --- |
@@ -529,10 +551,16 @@ do not contribute to these percentages. Measure each objective independently.
   paths from decisions and error handlers written by the project. Test explicit failure
   handling even when the underlying operating system error must be simulated. Review
   these cases against the tests as well as the coverage report.
+- **Review entry points.** An entry point may qualify for exclusion only when
+  it forwards arguments, writes the prepared output and returns the selected
+  exit code. Keep it in the source inventory and verify those operations
+  [manually](#manual-cli-checks). The current `src/main.cpp` still validates
+  arguments and selects exit codes, so it remains in scope.
 - **Account for exclusions.** Exclude third-party code, standard library implementations,
-  generated code and test code from application coverage. Any further exclusion requires
-  a documented reason and explicit maintainer approval. Never remove defensive checks,
-  weaken assertions or exclude difficult application logic to improve a percentage.
+  generated code and test code from application coverage. Each additional exclusion,
+  including a qualifying entry point, requires explicit maintainer review, approval
+  and a documented reason. Never remove defensive checks, weaken assertions or
+  exclude difficult application logic to improve a percentage.
 
 ## Source documentation
 
