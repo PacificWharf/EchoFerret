@@ -137,6 +137,41 @@ examples and subcommands as applicable. Use summaries for command listings and
 the full entry for detailed help. Registering a command makes it discoverable
 without adding help logic to its handler or maintaining a separate command list.
 
+Keep definitions as data. Describe positional arguments in order and record
+their names, types and constraints. For options, include whether a value is
+required and whether it can be a collection. Keep execution handlers in a
+separate registry owned by the application. This lets the parser work with
+any supplied command hierarchy, including test fixtures with no handlers.
+
+### Parser results and dispatch
+
+Treat parsing as a pure function of read-only command metadata and the argument
+sequence after the executable name. The same inputs must produce the same
+result. Parsing has no side effects and requires no console, filesystem,
+daemon or application state.
+
+Return one of two structured results that tests can compare directly.
+
+- **Parsed command** — The ordered command path, positional arguments keyed by
+  their declared names, and options keyed by name without the `--` prefix.
+  Preserve the types of converted values, including Boolean flags and collections.
+- **Parse error** — A machine-readable error code and enough context to identify
+  the offending input safely. Keep diagnostic wording and exit codes in the CLI.
+
+For example, given suitable metadata, parsing
+`echoferret policies show 20 --verbose --format json` would yield these values.
+
+| Field | Expected data |
+| --- | --- |
+| Command path | `["policies", "show"]` |
+| Positional arguments | `id` is the integer `20` |
+| Options | `verbose` is the Boolean `true` and `format` is the string `"json"` |
+
+The CLI handles the result. It formats errors, selects the process exit code
+and dispatches validated commands to their handlers. Keep help behavior in the
+application so the parser needs no knowledge of Echo Ferret commands. The help
+handler uses the shared registry to resolve the requested topic.
+
 ### Naming conventions
 
 Use lowercase ASCII kebab-case for commands, subcommands and option names.
@@ -159,10 +194,8 @@ words and established abbreviations such as `config` or `dns`.
 
 ### Argument parsing
 
-Write a small parser using the C++20 standard library. The shared registry lets
-us reuse command lookup for help and execution without adding a parser dependency.
-Keep parsing separate from execution so tests can validate arguments without
-running a command.
+Write a small parser using the C++20 standard library. Reuse command lookup for
+help and execution without adding a parser dependency.
 
 ```text
 echoferret <command> [subcommands] [positional arguments] [options]
@@ -188,9 +221,9 @@ positional arguments are allowed.
   occurrence even if its value matches the first. This catches mistakes that
   silently overriding a value would hide.
 
-Validate all input before invoking the handler. On a usage error, write a
-diagnostic to standard error and return 2. Identify the offending argument or
-option without exposing sensitive values.
+Validate all input before invoking the requested operation. On a usage error,
+the CLI writes a diagnostic to standard error and returns 2. Identify the
+offending argument or option without exposing sensitive values.
 
 ### Collection values
 
@@ -345,6 +378,11 @@ resources created by the test.
 ### CLI parser tests
 
 Unit-test the [argument parser](#argument-parsing) with controlled command metadata.
+Compare the complete [structured result](#parser-results-and-dispatch) in memory,
+including value types and any unexpected fields. For example, use a test-only
+`policies show` definition to exercise the example above without implementing
+policy lookup. Check structured errors independently of diagnostic formatting.
+
 Check that registered names follow the naming rules. Cover invalid ordering, case
 mismatches, missing values, unsupported syntax and repeated flags or options.
 For collections, test duplicates after type conversion as well as after trimming.
@@ -358,6 +396,14 @@ The examples below assume a severity enumeration and a scalar output path.
 | `--severity "moderate, moderate"` | Duplicate element error after trimming |
 | `--severity "moderate, ,severe"` | Empty element error |
 | `--output-file "Reports, 2026.csv"` | One unchanged scalar string |
+
+### CLI dispatch and formatting tests
+
+Check that every executable command has exactly one handler and that every
+registered handler maps to a known command. Groups that only list subcommands
+need no execution handler. Use test handlers to verify that dispatch forwards
+the parsed values unchanged to the selected handler and that parse errors
+invoke no handler. Test help, result formatting and diagnostics separately.
 
 ### End-to-end CLI tests
 
@@ -499,6 +545,10 @@ reference files to the build directory and keep them out of version control.
 - Choose mocking tools and sanitizer configurations. GoogleMock remains a candidate.
 
 ### Application design
+
+Keep the parser independent of Echo Ferret so other C++ applications can reuse
+it. A standalone CMake static library target shared by the CLI and parser tests
+is the proposed first step. Distribution and independent versioning remain open.
 
 After the basic infrastructure is in place, revisit how collection status, policy
 evaluation and finding lifecycle relate. One case to work through is an open violation
