@@ -18,9 +18,44 @@ elif [ "$#" -ne 0 ]; then
     exit 2
 fi
 
+# Look up terminal color codes once. If any lookup fails, use plain text.
+load_colors() {
+    colors=$(tput colors) && [ "$colors" -ge 8 ] &&
+        red=$(tput setaf 1) &&
+        green=$(tput setaf 2) &&
+        yellow=$(tput setaf 3) &&
+        white=$(tput setaf 7) &&
+        reset=$(tput sgr0)
+}
+
+use_color=no
+if [ "$quiet" = no ] && [ -z "${NO_COLOR:-}" ] &&
+    { [ -t 1 ] || [ -t 2 ]; } && load_colors 2>/dev/null; then
+    use_color=yes
+fi
+
 report() {
-    # %-9s left-aligns the label in nine columns, the width of [MISSING].
-    printf '%-9s %s\n' "[$1]" "$2"
+    color=
+    detail_color=
+    end_color=
+    # Check the destination here because some callers redirect reports to stderr.
+    if [ "$use_color" = yes ] && [ -t 1 ]; then
+        case "$1" in
+            OK)            color=$green ;;
+            UNKNOWN)       color=$yellow ;;
+            MISSING|ERROR) color=$red ;;
+        esac
+        detail_color=$white
+        end_color=$reset
+    fi
+
+    # Keep color codes outside %-9s so they don't affect column alignment.
+    printf '%s%-9s%s %s' "$color" "[$1]" "$end_color" "$2"
+    # The optional third argument is a package version or command path.
+    if [ "$#" -eq 3 ]; then
+        printf ' %s(%s)%s' "$detail_color" "$3" "$end_color"
+    fi
+    printf '\n'
 }
 
 fail_check() {
@@ -69,7 +104,7 @@ else
             # For "installed 12.10ubuntu1", %% strips the longest suffix matching
             # " *" to get "installed". The # strips the shortest prefix matching
             # "* " to get "12.10ubuntu1".
-            report OK "$package ${info#* }"
+            report OK "$package" "${info#* }"
         else
             report MISSING "$package"
             failed=yes
@@ -88,7 +123,7 @@ while read -r tool || [ -n "$tool" ]; do
     found_command=yes
     # command -v looks up the tool without running it. The -- ends option parsing.
     if path=$(command -v -- "$tool"); then
-        report OK "$tool ($path)"
+        report OK "$tool" "$path"
     else
         report MISSING "$tool"
         failed=yes

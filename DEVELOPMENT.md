@@ -114,6 +114,12 @@ When adding a build dependency, list the package and any commands the build need
 in the corresponding files. One package can provide several commands. The script
 skips blank lines and fails if either file is missing, unreadable or empty.
 
+`make doctor` colors status labels on terminals where `tput` reports at least
+eight colors. `[OK]` is green, `[UNKNOWN]` is yellow, and `[MISSING]` and
+`[ERROR]` are red. Package versions and command paths appear in white, including
+the surrounding parentheses. Redirected output stays plain, as does the report
+when `tput` is unavailable. Run `NO_COLOR=1 make doctor` to disable color.
+
 `make check-build-deps` calls `/bin/sh scripts/doctor.sh --quiet`. It prints nothing
 on success. If a dependency is missing, the script prints a short message on standard
 error directing you to `make doctor`. Quiet mode preserves the exit status.
