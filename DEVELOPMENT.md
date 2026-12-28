@@ -63,7 +63,9 @@ with GNU Make 4.3, CMake 3.28.3 and G++ 13.3.0. Running `make build` again with
 unchanged sources skipped compilation and linking.
 
 Run `./build/echoferret version` to print the version number and exit successfully.
-Missing, unknown or extra arguments print usage to standard error and exit with status 2.
+The current CLI prints usage to standard error and exits with status 2 for missing,
+unknown or extra arguments. The [planned CLI](#cli-design) changes the behavior
+when invoked without arguments.
 
 The available targets are `help`, `doctor`, `check-build-deps` and `build`. The remaining
 commands below, including the [GoogleTest and CTest workflow](#testing), are planned.
@@ -97,6 +99,51 @@ commands below, including the [GoogleTest and CTest workflow](#testing), are pla
 Commands should handle their prerequisites. For example, `make test` should configure
 and build what it needs before running the tests. Keep installation, deployment and
 publication separate from building, checking and packaging.
+
+## CLI design
+
+The following decisions guide the next CLI changes. Only `echoferret version` is
+implemented today. Keep `version` as the command for printing the version number
+and defer a `--version` alias.
+
+### Commands and help
+
+Organize related operations under nested subcommands. Use one explicit help
+interface, `echoferret help [<command> [<subcommand>...]]`. The words after
+`help` follow the same path through the command hierarchy as the command itself.
+This keeps help handling in one place and leaves positional arguments unambiguous.
+Do not add `-h`, `--help` or a trailing `help` alias.
+
+- Running `echoferret` or `echoferret help` displays the same general help.
+- Running `echoferret help version` describes how to use the version command.
+- A command that only groups subcommands displays its own help when invoked
+  alone. For example, if we add a `policy` group, `echoferret policy` and
+  `echoferret help policy` would both list its subcommands. A request such as
+  `echoferret help policy validate` would describe the nested operation.
+
+Successful help requests write to standard output and return 0. Help must work
+without a running daemon and must never execute the command being described.
+An unknown command or subcommand at any level, including in a help request,
+produces a diagnostic on standard error and returns 2.
+
+### Command metadata
+
+Use a shared command registry for command lookup and help. Each entry describes
+the command's name, summary, detailed description, usage, arguments, options,
+examples and subcommands as applicable. Use summaries for command listings and
+the full entry for detailed help. Registering a command makes it discoverable
+without adding help logic to its handler or maintaining a separate command list.
+
+### Output
+
+Send requested results to standard output and diagnostics to standard error.
+Keep terminal formatting consistent across commands. Detect color support,
+respect `NO_COLOR` and keep redirected output plain. Always convey status in text
+so the output remains meaningful without color.
+
+Keep command results separate from presentation so a future JSON formatter can
+use the same data as the human-readable output. The JSON schema, option syntax
+and choice of argument parser remain open.
 
 ## Dependency management
 
@@ -162,12 +209,12 @@ returns 2. The same codes apply to `--quiet`, `make doctor` and `make check-buil
 
 ### Application CLI
 
-The current `echoferret version` command uses only 0 and 2. Use the following
-codes for future CLI checks.
+The current CLI uses only 0 and 2. The planned help command follows the same
+convention. Reserve 1 and 3 for future checks.
 
 | Code | Meaning |
 | --- | --- |
-| 0 | All checks passed. |
+| 0 | The command succeeded, including displaying help or passing all checks. |
 | 1 | Checks completed and found a problem. |
 | 2 | Invalid command-line usage. |
 | 3 | Execution or verification failed. |
@@ -209,16 +256,25 @@ without a shell. Pass arguments individually and capture standard output, standa
 error and exit status separately. Keep assertions in the test cases so the expected
 behavior is easy to read. Share C++ helpers for temporary files and cleanup where needed.
 
-The first GoogleTest cases should cover all four invocations below.
+The cases below describe the [planned CLI](#cli-design). Until help is implemented,
+invoking `echoferret` without arguments still writes `Usage: echoferret version\n`
+to standard error and returns 2. Update that expectation with the implementation.
 Obtain the expected version from CMake's `PROJECT_VERSION`. Compare output exactly,
 including the final newline.
 
 | Invocation | Standard output | Standard error | Exit status |
 | --- | --- | --- | --- |
 | `echoferret version` | Project version followed by a newline | Empty | 0 |
-| `echoferret` | Empty | `Usage: echoferret version\n` | 2 |
-| `echoferret unknown` | Empty | `Usage: echoferret version\n` | 2 |
-| `echoferret version extra` | Empty | `Usage: echoferret version\n` | 2 |
+| `echoferret` | General help | Empty | 0 |
+| `echoferret help` | Same general help | Empty | 0 |
+| `echoferret help version` | Help for `version` | Empty | 0 |
+| `echoferret help unknown` | Empty | Unknown command diagnostic | 2 |
+| `echoferret unknown` | Empty | Unknown command diagnostic | 2 |
+| `echoferret version extra` | Empty | Unexpected argument diagnostic | 2 |
+
+Test that unsupported aliases return 2. When the first command group is added,
+verify that invoking it alone matches its explicit help output. Cover valid and
+unknown nested help paths without starting the daemon or running the operation.
 
 ### Choosing test cases
 
