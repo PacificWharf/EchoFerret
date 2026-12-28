@@ -26,7 +26,7 @@ $ ./build/echoferret version
 0.1.0
 ```
 
-The build stays in the project directory. Run `make doctor` for a full dependency report. See [DEVELOPMENT.md](DEVELOPMENT.md) for build details.
+The build stays in the project directory. Run `make doctor -- --build` to check just the build requirements. The full `make doctor` report also checks test dependencies. See [DEVELOPMENT.md](DEVELOPMENT.md) for details.
 
 ## Objectives
 

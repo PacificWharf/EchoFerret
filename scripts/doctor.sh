@@ -2,20 +2,34 @@
 # Run from the project root, even if Make is missing.
 set -eu
 
-package_manifest=dependencies/build.txt
-command_manifest=dependencies/build-commands.txt
 failed=no
-
 quiet=no
-# Check the argument count first so && skips "$1" when no argument was given.
-if [ "$#" -eq 1 ] && [ "$1" = "--quiet" ]; then
-    quiet=yes
+check_build=no
+check_test=no
+
+# "$@" preserves each argument as a separate word, even if it contains spaces.
+for option in "$@"; do
+    case "$option" in
+        --build) check_build=yes ;;
+        --test)  check_test=yes ;;
+        --quiet) quiet=yes ;;
+        *)
+            echo "Usage: doctor.sh [--build] [--test] [--quiet]" >&2
+            exit 2
+            ;;
+    esac
+done
+
+# With no group selected, check everything. --quiet only changes the output.
+if [ "$check_build" = no ] && [ "$check_test" = no ]; then
+    check_build=yes
+    check_test=yes
+fi
+
+if [ "$quiet" = yes ]; then
     # With no command, exec redirects stdout for the rest of this script.
     # Messages sent to stderr with >&2 still reach the terminal.
     exec >/dev/null
-elif [ "$#" -ne 0 ]; then
-    echo "Usage: doctor.sh [--quiet]" >&2
-    exit 2
 fi
 
 # Look up terminal color codes once. If any lookup fails, use plain text.
@@ -28,6 +42,8 @@ load_colors() {
         reset=$(tput sgr0)
 }
 
+# -t tests whether a stream is a terminal. Either stdout (1) or stderr (2)
+# may need color, so report checks the actual destination of each message.
 use_color=no
 if [ "$quiet" = no ] && [ -z "${NO_COLOR:-}" ] &&
     { [ -t 1 ] || [ -t 2 ]; } && load_colors 2>/dev/null; then
@@ -67,20 +83,30 @@ fail_check() {
     exit 2
 }
 
-for manifest in "$package_manifest" "$command_manifest"; do
-    if [ ! -f "$manifest" ] || [ ! -r "$manifest" ]; then
-        report ERROR "Cannot read $manifest." >&2
-        fail_check
+# Return 1 to tell the caller to skip this file. The shared failed flag
+# remembers the error until the script finishes all selected checks.
+readable_manifest() {
+    if [ ! -f "$1" ] || [ ! -r "$1" ]; then
+        report ERROR "Cannot read $1." >&2
+        failed=yes
+        return 1
     fi
-done
+}
 
-echo "Build packages"
-# Only the lookup's exit status matters. 2>&1 sends stderr to the same
-# destination as stdout, which has already been redirected to /dev/null.
-if ! command -v dpkg-query >/dev/null 2>&1; then
-    report UNKNOWN "dpkg-query is unavailable. Cannot check installed packages."
-    failed=yes
-else
+check_packages() {
+    package_manifest=$1
+    # Both check functions use "|| return 0" so set -e lets the script
+    # continue with the next manifest after a reported error.
+    readable_manifest "$package_manifest" || return 0
+
+    # Discard both streams. Only the lookup's exit status matters.
+    if ! command -v dpkg-query >/dev/null 2>&1; then
+        report UNKNOWN "dpkg-query is unavailable. Cannot check installed packages."
+        failed=yes
+        # A bare return inherits the successful status of the assignment above.
+        return
+    fi
+
     # Single quotes leave the field names intact for dpkg-query to expand.
     format='${db:Status-Status} ${Version}'
     found_package=no
@@ -112,31 +138,55 @@ else
     done < "$package_manifest"
     if [ "$found_package" = no ]; then
         report ERROR "$package_manifest lists no packages." >&2
-        fail_check
-    fi
-fi
-
-printf '\nCommands on PATH\n'
-found_command=no
-while read -r tool || [ -n "$tool" ]; do
-    [ -n "$tool" ] || continue
-    found_command=yes
-    # command -v looks up the tool without running it. The -- ends option parsing.
-    if path=$(command -v -- "$tool"); then
-        report OK "$tool" "$path"
-    else
-        report MISSING "$tool"
         failed=yes
     fi
-done < "$command_manifest"
-if [ "$found_command" = no ]; then
-    report ERROR "$command_manifest lists no commands." >&2
-    fail_check
+}
+
+check_commands() {
+    command_manifest=$1
+    readable_manifest "$command_manifest" || return 0
+
+    found_command=no
+    while read -r tool || [ -n "$tool" ]; do
+        [ -n "$tool" ] || continue
+        found_command=yes
+        # command -v looks up the tool without running it. The -- ends option parsing.
+        if path=$(command -v -- "$tool"); then
+            report OK "$tool" "$path"
+        else
+            report MISSING "$tool"
+            failed=yes
+        fi
+    done < "$command_manifest"
+    if [ "$found_command" = no ]; then
+        report ERROR "$command_manifest lists no commands." >&2
+        failed=yes
+    fi
+}
+
+# Keep packages together and commands together regardless of flag order.
+if [ "$check_build" = yes ]; then
+    echo "Build packages"
+    check_packages dependencies/build.txt
+fi
+if [ "$check_test" = yes ]; then
+    echo "Test packages"
+    check_packages dependencies/test.txt
+fi
+
+printf '\n'
+if [ "$check_build" = yes ]; then
+    echo "Build commands on PATH"
+    check_commands dependencies/build-commands.txt
+fi
+if [ "$check_test" = yes ]; then
+    echo "Test commands on PATH"
+    check_commands dependencies/test-commands.txt
 fi
 
 if [ "$failed" = yes ]; then
     if [ "$quiet" = yes ]; then
-        echo "Build dependency check failed. Run 'make doctor' for details." >&2
+        echo "Dependency check failed. Run 'make doctor' for details." >&2
     fi
     fail_check
 fi

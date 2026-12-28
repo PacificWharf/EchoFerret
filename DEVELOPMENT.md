@@ -73,8 +73,10 @@ commands below, including the [GoogleTest and CTest workflow](#testing), are pla
 | Command | Purpose |
 | --- | --- |
 | `make help` | List available commands and their purposes. |
-| `make doctor` | Check build packages and commands without changing the system. |
-| `make check-build-deps` | Run the same checks quietly before building. |
+| `make doctor` | Check all development dependencies without changing the system. |
+| `make doctor -- --build` | Check only build packages and commands. |
+| `make doctor -- --test` | Check only test packages and commands. |
+| `make check-build-deps` | Check build dependencies quietly before building. |
 | `make configure` | Configure the development build with CMake. |
 | `make build` | Configure as needed and compile the application. |
 | `make debug` | Build with debugging information. |
@@ -218,10 +220,17 @@ use the same data as the human-readable output. The JSON schema remains open.
 
 ## Dependency management
 
-Run `make doctor` from the project root, or `/bin/sh scripts/doctor.sh` if Make is
-missing. The script reads two build manifests. It checks installed package versions
-with `dpkg-query`, then uses `command -v` to locate the required commands on `PATH`.
-Minimum version checks are planned.
+Run `make doctor` from the project root to check all development dependencies.
+Use `--build` or `--test` to limit the report to one group. Both flags together,
+as in `make doctor -- --test --build`, check both groups. The standalone `--`
+ends Make's own option processing. The Makefile forwards the selected flags to
+the script. These checks never start a build or run tests.
+
+If Make is missing, run `/bin/sh scripts/doctor.sh` directly. Pass the same flags
+without the separator, for example `/bin/sh scripts/doctor.sh --build`.
+The script names each group's manifests explicitly. It checks package status
+and reports versions with `dpkg-query`, then uses `command -v` to locate commands
+on `PATH`. Minimum version checks are planned.
 
 | Build manifest | What to list |
 | --- | --- |
@@ -230,7 +239,9 @@ Minimum version checks are planned.
 
 When adding a build dependency, list the package and any commands the build needs
 in the corresponding files. One package can provide several commands. The script
-skips blank lines and fails if either file is missing, unreadable or empty.
+skips blank lines and reports missing, unreadable or empty manifests as errors.
+It continues checking the remaining selected manifests and returns 0 only if
+all selected checks pass. Any failure returns 2.
 
 `make doctor` colors status labels on terminals where `tput` reports at least
 eight colors. `[OK]` is green, `[UNKNOWN]` is yellow, and `[MISSING]` and
@@ -238,17 +249,28 @@ eight colors. `[OK]` is green, `[UNKNOWN]` is yellow, and `[MISSING]` and
 the surrounding parentheses. Redirected output stays plain, as does the report
 when `tput` is unavailable. Run `NO_COLOR=1 make doctor` to disable color.
 
-`make check-build-deps` calls `/bin/sh scripts/doctor.sh --quiet`. It prints nothing
+`make check-build-deps` calls `/bin/sh scripts/doctor.sh --build --quiet`. It prints nothing
 on success. If a dependency is missing, the script prints a short message on standard
 error directing you to `make doctor`. Quiet mode preserves the exit status.
 
-Use APT to install development packages on Debian and Ubuntu. Keep package names
-separate from command names so the package lists can be used with APT. The following
-package manifests are planned. Add a matching `-commands.txt` file as needed.
+Use APT to install development packages on Debian and Ubuntu. The test manifests
+supplement the build manifests. GoogleTest is a library linked into test
+executables. CTest runs the tests and comes with the existing `cmake` package.
+
+| Test manifest | Additional requirement |
+| --- | --- |
+| [dependencies/test.txt](dependencies/test.txt) | `libgtest-dev` provides GoogleTest headers and libraries. |
+| [dependencies/test-commands.txt](dependencies/test-commands.txt) | `ctest` must be available on `PATH` to run the suite. |
+
+The test group covers the extra requirements for the planned `make test`
+workflow. A missing GoogleTest package fails the full report and the test
+check, while `make build` only requires the build group.
+
+The following package manifests are planned. Add a matching `-commands.txt`
+file as needed.
 
 | Manifest | Contents |
 | --- | --- |
-| `dependencies/test.txt` | GoogleTest and other test and coverage tools |
 | `dependencies/quality.txt` | Clang-Format and Clang-Tidy |
 | `dependencies/documentation.txt` | Doxygen and documentation tools |
 
