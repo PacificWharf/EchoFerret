@@ -1,4 +1,5 @@
 .DEFAULT_GOAL := help
+MAKEFLAGS += --no-print-directory
 .PHONY: help build doctor check-build-deps
 
 help:

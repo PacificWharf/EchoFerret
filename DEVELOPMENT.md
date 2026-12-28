@@ -56,8 +56,11 @@ separately. For example, `0.1.0-1` and `0.1.0-2` can both package Echo Ferret `0
 
 Run **`make`** or **`make help`** in the project root to list available commands.
 `make build` runs `check-build-deps` before configuring and building the CLI with
-CMake. A failed check stops the build before configuration. The CMake build still
-needs verification.
+CMake. A failed check stops the build before configuration.
+
+We verified a clean build and an incremental build on Ubuntu 24.04.4 LTS (x86-64)
+with GNU Make 4.3, CMake 3.28.3 and G++ 13.3.0. Running `make build` again with
+unchanged sources skipped compilation and linking.
 
 Run `./build/echoferret version` to print the version number and exit successfully.
 Missing, unknown or extra arguments print usage to standard error and exit with status 2.
