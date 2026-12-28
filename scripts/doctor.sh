@@ -2,7 +2,7 @@
 # Run from the project root, even if Make is missing.
 set -eu
 
-failed=no
+fix=no
 quiet=no
 check_build=no
 check_test=no
@@ -12,9 +12,10 @@ for option in "$@"; do
     case "$option" in
         --build) check_build=yes ;;
         --test)  check_test=yes ;;
+        --fix)   fix=yes ;;
         --quiet) quiet=yes ;;
         *)
-            echo "Usage: doctor.sh [--build] [--test] [--quiet]" >&2
+            echo "Usage: doctor.sh [--build] [--test] [--quiet | --fix]" >&2
             exit 2
             ;;
     esac
@@ -27,6 +28,10 @@ if [ "$check_build" = no ] && [ "$check_test" = no ]; then
 fi
 
 if [ "$quiet" = yes ]; then
+    if [ "$fix" = yes ]; then
+        echo "Cannot combine --fix and --quiet." >&2
+        exit 2
+    fi
     # With no command, exec redirects stdout for the rest of this script.
     # Messages sent to stderr with >&2 still reach the terminal.
     exec >/dev/null
@@ -83,12 +88,11 @@ fail_check() {
     exit 2
 }
 
-# Return 1 to tell the caller to skip this file. The shared failed flag
-# remembers the error until the script finishes all selected checks.
+# An incomplete report blocks installation even if other packages are missing.
 readable_manifest() {
     if [ ! -f "$1" ] || [ ! -r "$1" ]; then
         report ERROR "Cannot read $1." >&2
-        failed=yes
+        incomplete=yes
         return 1
     fi
 }
@@ -102,7 +106,7 @@ check_packages() {
     # Discard both streams. Only the lookup's exit status matters.
     if ! command -v dpkg-query >/dev/null 2>&1; then
         report UNKNOWN "dpkg-query is unavailable. Cannot check installed packages."
-        failed=yes
+        incomplete=yes
         # A bare return inherits the successful status of the assignment above.
         return
     fi
@@ -111,34 +115,49 @@ check_packages() {
     format='${db:Status-Status} ${Version}'
     found_package=no
     # Redirect input at "done <" in both loops. Piping into while can run it
-    # in a separate shell, losing changes to the failure flag.
+    # in a separate shell, losing the list of missing packages.
     # read -r preserves backslashes. The || test keeps a final line without a newline.
     while read -r package || [ -n "$package" ]; do
         [ -n "$package" ] || continue
         found_package=yes
+        # Accept plain Debian package names only. A trailing dash tells APT
+        # to remove a package, even in an install command.
+        case "$package" in
+            ?|[!a-z0-9]*|*[!a-z0-9+.-]*|*-)
+                report ERROR "Invalid package name in $package_manifest." >&2
+                incomplete=yes
+                continue
+                ;;
+        esac
         # dpkg-query returns 1 for a missing package and 2 for a query error.
         status=0
         # $(...) captures stdout. The assignment after || runs only on failure,
         # while $? still holds the query's exit code.
         info=$(dpkg-query -W -f="$format" -- "$package" 2>/dev/null) || status=$?
-        # The braces group a second failure case where the query succeeded
-        # but returned no package information (-z tests for an empty string).
-        if [ "$status" -gt 1 ] || { [ "$status" -eq 0 ] && [ -z "$info" ]; }; then
-            report UNKNOWN "Cannot check $package."
-            failed=yes
-        elif [ "$status" -eq 0 ] && [ "${info%% *}" = installed ]; then
-            # For "installed 12.10ubuntu1", %% strips the longest suffix matching
-            # " *" to get "installed". The # strips the shortest prefix matching
-            # "* " to get "12.10ubuntu1".
-            report OK "$package" "${info#* }"
-        else
-            report MISSING "$package"
-            failed=yes
-        fi
+        # Match the exit code and the first word of "status version" together.
+        # Only a missing record or an explicitly absent package is safe to add.
+        case "$status:${info%% *}" in
+            0:installed)
+                # Strip the prefix through the first space to get the version.
+                report OK "$package" "${info#* }"
+                ;;
+            1:|0:config-files|0:not-installed)
+                report MISSING "$package"
+                # Two dependency groups may require the same package.
+                case " $missing_packages " in
+                    *" $package "*) ;;
+                    *) missing_packages="$missing_packages $package" ;;
+                esac
+                ;;
+            *)
+                report UNKNOWN "Cannot confirm the installation state of $package."
+                incomplete=yes
+                ;;
+        esac
     done < "$package_manifest"
     if [ "$found_package" = no ]; then
         report ERROR "$package_manifest lists no packages." >&2
-        failed=yes
+        incomplete=yes
     fi
 }
 
@@ -155,40 +174,91 @@ check_commands() {
             report OK "$tool" "$path"
         else
             report MISSING "$tool"
-            failed=yes
+            missing_command=yes
         fi
     done < "$command_manifest"
     if [ "$found_command" = no ]; then
         report ERROR "$command_manifest lists no commands." >&2
-        failed=yes
+        incomplete=yes
     fi
 }
 
-# Keep packages together and commands together regardless of flag order.
-if [ "$check_build" = yes ]; then
-    echo "Build packages"
-    check_packages dependencies/build.txt
-fi
-if [ "$check_test" = yes ]; then
-    echo "Test packages"
-    check_packages dependencies/test.txt
+check_dependencies() {
+    incomplete=no
+    missing_packages=
+    missing_command=no
+
+    # Keep packages together and commands together regardless of flag order.
+    if [ "$check_build" = yes ]; then
+        echo "Build packages"
+        check_packages dependencies/build.txt
+    fi
+    if [ "$check_test" = yes ]; then
+        echo "Test packages"
+        check_packages dependencies/test.txt
+    fi
+
+    printf '\n'
+    if [ "$check_build" = yes ]; then
+        echo "Build commands on PATH"
+        check_commands dependencies/build-commands.txt
+    fi
+    if [ "$check_test" = yes ]; then
+        echo "Test commands on PATH"
+        check_commands dependencies/test-commands.txt
+    fi
+}
+
+install_missing_packages() {
+    # Split only the validated, space-separated package names. Preview and
+    # execute the same argument list without interpreting it as shell code.
+    set -- sudo apt install --no-remove --no-upgrade $missing_packages
+    printf '\nProposed command\n  %s\n\n' "$*" >&2
+    printf 'Proceed with installation? [y/N] ' >&2
+    if ! IFS= read -r answer; then
+        answer=
+    fi
+    case "$answer" in
+        y|Y|[Yy][Ee][Ss]) ;;
+        *)
+            echo "Installation cancelled." >&2
+            fail_check
+            ;;
+    esac
+
+    if ! "$@"; then
+        echo "Package installation failed." >&2
+        fail_check
+    fi
+}
+
+check_dependencies
+
+if [ "$fix" = yes ]; then
+    if [ "$incomplete" = yes ]; then
+        echo "Checks incomplete. Skipping installation." >&2
+        fail_check
+    fi
+    if [ -n "$missing_packages" ]; then
+        install_missing_packages
+        printf '\nRechecking dependencies\n\n'
+        check_dependencies
+    fi
+    if [ "$missing_command" = yes ]; then
+        echo "Check the missing commands on PATH. Only package manifests are used for installation." >&2
+    fi
+elif [ "$incomplete" = no ] && [ -n "$missing_packages" ]; then
+    printf "\nRun 'make doctor fix' to install missing packages.\n"
 fi
 
-printf '\n'
-if [ "$check_build" = yes ]; then
-    echo "Build commands on PATH"
-    check_commands dependencies/build-commands.txt
-fi
-if [ "$check_test" = yes ]; then
-    echo "Test commands on PATH"
-    check_commands dependencies/test-commands.txt
-fi
-
-if [ "$failed" = yes ]; then
+if [ "$incomplete" = yes ] || [ -n "$missing_packages" ] || [ "$missing_command" = yes ]; then
     if [ "$quiet" = yes ]; then
         echo "Dependency check failed. Run 'make doctor' for details." >&2
     fi
     fail_check
 fi
 
+if [ "$fix" = yes ]; then
+    printf '\nAll selected dependencies are satisfied.\n'
+fi
 exit 0

@@ -67,8 +67,9 @@ The current CLI prints usage to standard error and exits with status 2 for missi
 unknown or extra arguments. The [planned CLI](#cli-design) changes the behavior
 when invoked without arguments.
 
-The available targets are `help`, `doctor`, `check-build-deps` and `build`. The remaining
-commands below, including the [GoogleTest and CTest workflow](#testing), are planned.
+The available commands are `help`, `doctor`, `doctor fix`, `check-build-deps` and
+`build`. The remaining commands below, including the
+[GoogleTest and CTest workflow](#testing), are planned.
 
 | Command | Purpose |
 | --- | --- |
@@ -76,6 +77,8 @@ commands below, including the [GoogleTest and CTest workflow](#testing), are pla
 | `make doctor` | Check all development dependencies without changing the system. |
 | `make doctor -- --build` | Check only build packages and commands. |
 | `make doctor -- --test` | Check only test packages and commands. |
+| `make doctor fix` | Offer to install missing development packages after confirmation. |
+| `make doctor fix -- --test` | Limit the installation offer and recheck to test dependencies. |
 | `make check-build-deps` | Check build dependencies quietly before building. |
 | `make configure` | Configure the development build with CMake. |
 | `make build` | Configure as needed and compile the application. |
@@ -286,9 +289,10 @@ when `tput` is unavailable. Run `NO_COLOR=1 make doctor` to disable color.
 on success. If a dependency is missing, the script prints a short message on standard
 error directing you to `make doctor`. Quiet mode preserves the exit status.
 
-Use APT to install development packages on Debian and Ubuntu. The test manifests
-supplement the build manifests. GoogleTest is a library linked into test
-executables. CTest runs the tests and comes with the existing `cmake` package.
+### Test dependencies
+
+The test manifests supplement the build manifests. GoogleTest is a library linked
+into test executables. CTest runs the tests and comes with the existing `cmake` package.
 
 | Test manifest | Additional requirement |
 | --- | --- |
@@ -298,6 +302,40 @@ executables. CTest runs the tests and comes with the existing `cmake` package.
 The test group covers the extra requirements for the planned `make test`
 workflow. A missing GoogleTest package fails the full report and the test
 check, while `make build` only requires the build group.
+
+### Installing missing packages
+
+When a completed check finds missing packages, `make doctor` prints a reminder
+to run `make doctor fix`.
+
+Run `make doctor fix` as your regular user to check all groups and offer to
+install missing packages. Use `make doctor fix -- --build` or
+`make doctor fix -- --test` to select one group. If Make is missing, run
+`/bin/sh scripts/doctor.sh --fix --build` to bootstrap the build tools.
+The script rejects combining `--fix` with `--quiet`.
+
+The script lists each confirmed missing package once in the proposed
+`sudo apt install --no-remove --no-upgrade` command. Review the command at
+the `[y/N]` prompt. Only `y` or `yes` (case-insensitive) proceeds. Enter, end of
+input or any other answer cancels before invoking `sudo` and returns 2.
+The usual sudo and APT prompts still apply. Review APT's plan for additional
+dependencies. Doctor never runs an update or a general upgrade.
+
+Use plain Debian package names in the package manifests. Options, paths,
+version selectors and trailing removal markers (`-`) are invalid. A missing or
+empty manifest, an invalid package name or an uncertain package status blocks
+installation. A missing command alone never supplies a package name to APT.
+
+After APT succeeds, doctor checks the same groups again once. If all checks
+already pass, it skips the prompt and installation. An installation failure
+or any unresolved check returns 2. Inspect the reported paths if a command
+remains missing after its package is installed.
+
+Run `sh tests/doctor-fix.sh` from the project root to check the prompt,
+cancellation and recheck using temporary stand-ins for `sudo` and `dpkg-query`.
+The test never runs APT or requires elevated privileges.
+
+### Additional dependencies
 
 The following package manifests are planned. Add a matching `-commands.txt`
 file as needed.
