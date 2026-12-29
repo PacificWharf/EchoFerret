@@ -14,7 +14,7 @@ currently builds a CLI with one command, `echoferret version`. Monitoring remain
 | Development scripts | POSIX-compatible `/bin/sh` | Allow developers to check prerequisites even before installing GNU Make. |
 | Development commands | GNU Make | Provide short, discoverable commands from the repository root. |
 | Dependencies | APT and CMake | Install distribution packages with APT and locate the required libraries during CMake configuration. |
-| Application tests | C++20 and GoogleTest | Write unit, integration and end-to-end tests in the same language as the application. |
+| Application tests | C++20 and GoogleTest | Write all four [test types](#test-types-and-execution) in the same language as the application. |
 | Mocking | GoogleMock | Verify which calls a component makes and control the results its dependencies return. |
 | Test discovery and execution | CTest | Use CMake's GoogleTest integration to discover and run individual tests. |
 | Formatting | Clang-Format | Apply a consistent style to C++ source files and headers. |
@@ -55,6 +55,45 @@ a header in the build directory for the CLI and daemon. Use the same value for D
 and the application version in future Debian packages. Track Debian packaging revisions
 separately. For example, `0.1.0-1` and `0.1.0-2` can both package Echo Ferret `0.1.0`.
 
+## Project layout
+
+Group production code under `src/` by responsibility. Keep related files
+together and add subdirectories as components grow. For example, filesystem
+collection belongs under `src/collectors/` and policy evaluation belongs under
+`src/policy/`. Create directories when they have content.
+
+Keep each `.hpp` header beside its matching `.cpp` implementation. A header
+that only defines types or constants can stand alone. Keep `src/version.hpp.in`
+at the source root because the CLI and future daemon share the project version.
+
+Keep reusable code with its component, even when CMake builds it as a static
+library. We do not need separate top-level `libs/` or `include/` directories.
+The planned parser belongs in `src/cli/parser/`. Keep it independent of Echo
+Ferret commands and services so another application can reuse it later.
+
+### Test files
+
+Mirror the source components under `tests/`. Keep all test types for a
+component together. Use one test file per implementation file per test type
+by default. Split or group tests by behavior when that makes them easier to
+follow. The [filename suffix](#test-types-and-execution) identifies the type.
+
+Keep development script tests under `tests/scripts/`. Keep mocks, data and
+helpers local to the tests that use them. Move shared ones to `tests/mocks/`,
+`tests/fixtures/` and `tests/helpers/` respectively as needed.
+
+The current files still use their original paths. The first reorganization
+will use the following layout.
+
+| Current path | Planned path |
+| --- | --- |
+| `src/cli.cpp` | `src/cli/cli.cpp` |
+| `src/cli.hpp` | `src/cli/cli.hpp` |
+| `src/main.cpp` | `src/cli/main.cpp` |
+| `tests/cli_test.cpp` | `tests/cli/cli.unit.test.cpp` |
+| `tests/version_test.cpp` | `tests/version.unit.test.cpp` |
+| `tests/doctor-fix.sh` | `tests/scripts/doctor-fix.sh` |
+
 ## Development commands
 
 Run **`make`** or **`make help`** in the project root to list available commands.
@@ -89,10 +128,11 @@ are planned.
 | `make debug` | Build with debugging information. |
 | `make release` | Build optimized executables locally. |
 | `make run` | Run the development build locally. |
-| `make test` | Build the CLI and tests in `build-test/` and run the default suite through CTest. |
+| `make test` | Build in `build-test/` and run the default suite through CTest. Only unit, integration and end-to-end tests belong in this suite. |
 | `make test-unit` | Run the unit tests. |
-| `make test-integration` | Run the integration tests. |
+| `make test-int` | Run the integration tests. |
 | `make test-e2e` | Run a small set of representative workflows against the assembled application. |
+| `make test-priv` | Run privileged tests only in an explicitly approved, isolated environment. |
 | `make coverage` | Measure combined unit and integration coverage against the [coverage policy](#coverage-policy). |
 | `make sanitize` | Run tests with sanitizers enabled. |
 | `make format` | Apply Clang-Format to project sources and headers. |
@@ -443,12 +483,27 @@ Write automated application tests in C++20 using GoogleTest. Register test cases
 with CTest through CMake's GoogleTest integration so failures identify the individual
 case. Reserve POSIX shell scripts for development tasks such as checking prerequisites.
 
-| Test type | What to verify |
-| --- | --- |
-| Unit | Test parsing, formatting, policy and permission logic with controlled inputs. Cover boundary cases and simulate failures, including operating system errors. |
-| Integration | Verify real interactions and side effects using isolated resources such as temporary files, databases and test identities. |
-| End-to-end | Exercise a few key paths through the assembled application, such as a policy lookup or daemon startup, signal handling and shutdown. |
-| Privileged system | Run cases requiring elevated privileges only in a separate, approved, disposable Linux environment. |
+### Test types and execution
+
+Assign each C++ test file exactly one type. If a test needs elevated
+privileges, classify it as `priv` even if it exercises a complete workflow.
+
+| Type | Filename | What to verify |
+| --- | --- | --- |
+| Unit | `<component>.unit.test.cpp` | Test parsing, formatting, policy and permission logic with controlled inputs. Cover boundary cases and simulate failures, including operating system errors. |
+| Integration | `<component>.int.test.cpp` | Verify real interactions and side effects using isolated resources such as temporary files, databases and test identities. |
+| End-to-end | `<component>.e2e.test.cpp` | Exercise a few key paths through the assembled application, such as a policy lookup or daemon startup and shutdown. |
+| Privileged | `<component>.priv.test.cpp` | Verify behavior that requires elevation, such as access checks across isolated test accounts. |
+
+`make test` currently runs five unit tests. As the suite grows, explicitly
+include only `unit`, `int` and `e2e` in the default run. The individual
+`make test-*` commands are planned.
+
+**Only `make test-priv` may run privileged tests.** Build them in a separate
+executable and keep them out of default CTest discovery. Never run them
+through `make test`, `make check` or `make coverage`, even when the caller
+has elevated privileges. Run privileged tests only in an explicitly approved,
+isolated, disposable Linux environment.
 
 Default tests must run without elevation, real credentials or production services. Never
 change production accounts, groups, data or live system configuration. Clean up only
@@ -558,9 +613,9 @@ an account's effective access requires additional checks beyond these mode bits.
 
 Aim for **100% coverage of maintained application logic** across the combined
 unit and integration suites, including in-process CLI unit tests. A call to
-a mock gives no coverage of the real service implementation. Manual checks
-and end-to-end tests do not contribute to these percentages. Measure each
-objective independently.
+a mock gives no coverage of the real service implementation. Manual checks,
+end-to-end tests, privileged tests and development script tests do not
+contribute to these percentages. Measure each objective independently.
 
 | Objective | Target |
 | --- | --- |
@@ -662,9 +717,9 @@ reference files to the build directory and keep them out of version control.
 
 ### Application design
 
-Keep the parser independent of Echo Ferret so other C++ applications can reuse
-it. A standalone CMake static library target shared by the CLI and parser tests
-is the proposed first step. Distribution and independent versioning remain open.
+A standalone CMake static library target shared by the CLI and parser tests
+is the proposed first step for the [parser](#project-layout). Revisit extraction,
+distribution and independent versioning when another application needs it.
 
 After the basic infrastructure is in place, revisit how collection status, policy
 evaluation and finding lifecycle relate. One case to work through is an open violation
