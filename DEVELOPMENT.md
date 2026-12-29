@@ -62,14 +62,68 @@ together and add subdirectories as components grow. For example, filesystem
 collection belongs under `src/collectors/` and policy evaluation belongs under
 `src/policy/`. Create directories when they have content.
 
-Keep each `.hpp` header beside its matching `.cpp` implementation. A header
-that only defines types or constants can stand alone. Keep `src/version.hpp.in`
-at the source root because the CLI and future daemon share the project version.
+Keep `src/version.hpp.in` at the source root because the CLI and future daemon
+share the project version.
 
 Keep reusable code with its component, even when CMake builds it as a static
 library. We do not need separate top-level `libs/` or `include/` directories.
-The planned parser belongs in `src/cli/parser/`. Keep it independent of Echo
-Ferret commands and services so another application can reuse it later.
+The planned parser belongs in `src/cli/parser/`. Build it as a static library
+shared by the CLI and parser tests. Keep it independent of Echo Ferret
+commands and services so another application can reuse it later.
+
+### File and directory names
+
+Use lowercase `snake_case` for C++ file base names and project directories.
+Give each file one cohesive responsibility. Related declarations
+can share a file, as `CliResult` and `run_cli()` do in `cli.hpp`. When a file
+centers on a single class or structure, derive its name from the PascalCase
+type name, as in `CommandRegistry` and `command_registry.hpp`.
+
+Choose names that are clear in editor tabs and search results. For example,
+`show_policy.cpp` and `show_finding.cpp` distinguish two commands without
+repeating their entire paths. Use singular names for individual concepts or
+subsystems (`policy.hpp`, `parser/`) and plural names for collections
+(`commands/`, `collectors/`). Prefer specific names over `utils` or `misc`.
+
+| File | Convention | Example |
+| --- | --- | --- |
+| C++ header and implementation | Keep `.hpp` and `.cpp` files together with matching base names | `command_registry.hpp`, `command_registry.cpp` |
+| C++ test | Append the [test type](#test-types-and-execution) and `.test.cpp` | `command_registry.unit.test.cpp` |
+| Generated file template | Append `.in` to the output filename | `version.hpp.in` |
+| Shell script or dependency manifest | Use lowercase kebab-case | `doctor-fix.sh`, `build-commands.txt` |
+| Reusable CMake module | Use PascalCase with `.cmake` | `CompilerWarnings.cmake` |
+
+Headers defining types or constants can stand alone. Entry points such as
+`main.cpp` and private implementations may omit a header. Reserve `.c`
+and `.h` for C code. Preserve established filenames such as `CMakeLists.txt`,
+`GNUmakefile`, `README.md`, `DEVELOPMENT.md`, `LICENSE`, `Doxyfile`,
+`.clang-format` and `.clang-tidy`.
+
+### C++ namespaces
+
+Use lowercase `snake_case` and the nested declaration syntax
+`namespace echoferret::cli`. Group declarations by logical component. A
+directory such as `src/cli/commands/` can share `echoferret::cli` with the
+rest of the CLI. Add a nested namespace when it clarifies a distinct
+responsibility. Prefer descriptive type names such as `CliResult` and
+`CommandRegistry` that remain clear inside their namespace.
+
+| Namespace | Responsibility |
+| --- | --- |
+| `echoferret` | Application-wide declarations such as `echoferret::version` |
+| `echoferret::cli` | CLI behavior, command handlers and presentation |
+| `echoferret::test` | Shared test helpers and mocks, distinct from GoogleTest's `::testing` |
+| `cli_parser` | Independent parser API, reusable outside Echo Ferret |
+
+The current CLI declares `echoferret::run_cli()` and `echoferret::CliResult`.
+The planned reorganization moves both into `echoferret::cli`. Keep `main()`
+in the global namespace and `version` in `echoferret`.
+
+Use anonymous namespaces in `.cpp` files for file-local helpers and test-local
+declarations. Keep anonymous namespaces out of shared headers. Prefer explicit
+qualification and avoid broad `using namespace` directives. Use individual
+`using` declarations or namespace aliases in a narrow scope when they improve
+readability.
 
 ### Test files
 
@@ -93,6 +147,45 @@ will use the following layout.
 | `tests/cli_test.cpp` | `tests/cli/cli.unit.test.cpp` |
 | `tests/version_test.cpp` | `tests/version.unit.test.cpp` |
 | `tests/doctor-fix.sh` | `tests/scripts/doctor-fix.sh` |
+
+## CMake organization
+
+The [root CMake configuration](CMakeLists.txt) currently defines all targets.
+Split configuration by build responsibility as the project grows. The first
+split will keep production targets in the root file and move test configuration
+to `tests/CMakeLists.txt`.
+
+- Keep a single `project()` declaration in the root. Manage version requirements,
+  project metadata, shared C++ settings, build options and version header
+  generation there. When `BUILD_TESTING` is enabled, check the testing version
+  requirement and call `enable_testing()` before `add_subdirectory(tests)`.
+- Let `tests/CMakeLists.txt` handle test targets, classification, CTest
+  registration and [privileged test isolation](#test-types-and-execution).
+  Confine GoogleTest and GoogleMock discovery and linkage to test builds.
+- Add a component's own `CMakeLists.txt` through `add_subdirectory()` when it
+  has enough build logic to manage independently. The planned parser static
+  library is one example. Ordinary source folders can share their parent's
+  configuration.
+- Set include paths, compile features, definitions and dependencies on the
+  targets that need them. Use `PRIVATE` for implementation details and `PUBLIC`
+  for requirements consumers also need. Extract shared build functions into
+  `cmake/` modules as reuse warrants. Keep developer commands in `GNUmakefile`.
+- Preserve executable paths when moving target definitions. Keep the CLI at
+  `build/echoferret` for ordinary builds and retain `build-test/echoferret`
+  and `build-test/echoferret_tests` for test builds. Set
+  `RUNTIME_OUTPUT_DIRECTORY` where needed. From a subdirectory, use
+  `PROJECT_BINARY_DIR` to locate `version.hpp` in the build root.
+
+### Source registration and test discovery
+
+List production and test sources explicitly in CMake. Avoid `file(GLOB ...)`
+and `file(GLOB_RECURSE ...)` for source discovery. Explicit lists make changes
+to target membership reviewable and help keep privileged tests out of the
+default build. Declare dependencies and test classifications explicitly too.
+
+Keep `gtest_discover_tests()` for individual GoogleTest cases. Adding a new
+test file requires updating the appropriate CMake target. Adding a `TEST()`
+case to an existing file requires no change to its source list.
 
 ## Development commands
 
@@ -711,15 +804,15 @@ reference files to the build directory and keep them out of version control.
   candidate for the primary compiler. A Clang build could provide additional verification.
 - Select the coverage tool after comparing source-level branch reporting and template
   coverage. Candidates include LLVM source-based coverage and GCC with gcov and gcovr.
-- Choose tool versions, formatting and naming conventions, lint rules and compiler
-  warning policy. The zero-warning requirement above applies to documentation.
+- Choose tool versions, formatting rules, remaining C++ identifier conventions,
+  lint rules and compiler warning policy. The zero-warning requirement above
+  applies to documentation.
 - Choose sanitizer configurations.
 
 ### Application design
 
-A standalone CMake static library target shared by the CLI and parser tests
-is the proposed first step for the [parser](#project-layout). Revisit extraction,
-distribution and independent versioning when another application needs it.
+Revisit extraction, distribution and independent versioning of the
+[parser](#project-layout) when another application needs it.
 
 After the basic infrastructure is in place, revisit how collection status, policy
 evaluation and finding lifecycle relate. One case to work through is an open violation
