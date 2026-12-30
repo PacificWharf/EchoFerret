@@ -8,6 +8,8 @@ project(EchoFerret
 
 configure_file(src/version.hpp.in version.hpp @ONLY)
 
+add_subdirectory(src/cli/parser)
+
 add_library(echoferret_cli STATIC src/cli/cli.cpp)
 target_include_directories(echoferret_cli
     PUBLIC src/cli

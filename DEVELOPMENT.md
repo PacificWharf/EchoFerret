@@ -67,9 +67,11 @@ share the project version.
 
 Keep reusable code with its component, even when CMake builds it as a static
 library. We do not need separate top-level `libs/` or `include/` directories.
-The planned parser belongs in `src/cli/parser/`. Build it as a static library
-shared by the CLI and parser tests. Keep it independent of Echo Ferret
-commands and services so another application can reuse it later.
+The [parser configuration](src/cli/parser/CMakeLists.txt) builds the
+`cli_parser` static library. The tests link it directly. Link it to
+`echoferret_cli` when the CLI starts using the parser. Keep the parser
+independent of Echo Ferret commands and services so another application
+can reuse it later.
 
 ### File and directory names
 
@@ -156,9 +158,8 @@ only when `BUILD_TESTING` is enabled.
   registration and [privileged test isolation](#test-types-and-execution).
   Confine GoogleTest and GoogleMock discovery and linkage to test builds.
 - Add a component's own `CMakeLists.txt` through `add_subdirectory()` when it
-  has enough build logic to manage independently. The planned parser static
-  library is one example. Ordinary source folders can share their parent's
-  configuration.
+  has enough build logic to manage independently, as `cli_parser` does.
+  Ordinary source folders can share their parent's configuration.
 - Set include paths, compile features, definitions and dependencies on the
   targets that need them. Use `PRIVATE` for implementation details and `PUBLIC`
   for requirements consumers also need. Extract shared build functions into
@@ -270,6 +271,12 @@ examples and subcommands as applicable. Use summaries for command listings and
 the full entry for detailed help. Registering a command makes it discoverable
 without adding help logic to its handler or maintaining a separate command list.
 
+Each [`CommandDefinition`](src/cli/parser/command_definition.hpp) stores its
+immediate subcommands in a `std::vector` to preserve help listing order. An
+empty vector identifies an executable command. A nonempty vector identifies
+a group that displays help when invoked alone. After a group name, the
+parser can always treat the next word as a subcommand name.
+
 Keep definitions as data. Describe positional arguments in order and record
 their names, types and constraints. For options, include whether a value is
 required and whether it can be a collection. Keep execution handlers in a
@@ -283,13 +290,29 @@ sequence after the executable name. The same inputs must produce the same
 result. Parsing has no side effects and requires no console, filesystem,
 daemon or application state.
 
-Return one of two structured results that tests can compare directly.
+[`parse()`](src/cli/parser/parser.hpp) takes the command definitions and
+argument views by const vector reference to avoid copying either collection.
+The parser currently resolves case-sensitive command paths, including
+groups invoked alone. An empty argument list succeeds with an empty path.
+Any argument after an executable command produces `UnexpectedArgument`
+until positional arguments and options are supported. The CLI still uses
+its own argument checks. Once integrated, it will interpret an empty path
+as a request for general help.
+
+Return a [`ParseResult`](src/cli/parser/parse_result.hpp), an alias for
+`std::variant<ParsedCommand, ParseError>`. Tests can compare the entire
+result directly, including which of the two alternatives it holds.
 
 - **Parsed command** — The ordered command path, positional arguments keyed by
   their declared names, and options keyed by name without the `--` prefix.
   Preserve the types of converted values, including Boolean flags and collections.
-- **Parse error** — A machine-readable error code and enough context to identify
-  the offending input safely. Keep diagnostic wording and exit codes in the CLI.
+  Include only options the user supplied. The application applies defaults
+  so it can distinguish an omitted option from an explicit choice.
+- **Parse error** — Stop at the first error. Later arguments may depend on a
+  command the parser could not resolve. For command lookup errors and unexpected
+  arguments, return a [`ParseError`](src/cli/parser/parse_error.hpp) with a
+  machine-readable code and the zero-based index of the offending argument,
+  excluding the executable name. Keep diagnostic wording and exit codes in the CLI.
 
 For example, given suitable metadata, parsing
 `echoferret policies show 20 --verbose --format json` would yield these values.
@@ -581,7 +604,7 @@ privileges, classify it as `priv` even if it exercises a complete workflow.
 | End-to-end | `<component>.e2e.test.cpp` | Exercise a few key paths through the assembled application, such as a policy lookup or daemon startup and shutdown. |
 | Privileged | `<component>.priv.test.cpp` | Verify behavior that requires elevation, such as access checks across isolated test accounts. |
 
-`make test` currently runs five tests with the CTest label `unit`.
+`make test` runs the version, CLI and parser tests with the CTest label `unit`.
 As the suite grows, explicitly include only `unit`, `int` and `e2e` in
 the default run. The individual `make test-*` commands are planned.
 
