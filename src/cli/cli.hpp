@@ -8,7 +8,8 @@
 #include <string_view>
 #include <vector>
 
-namespace echoferret
+/// Echo Ferret command-line interface.
+namespace echoferret::cli
 {
     /// The exit status and output of one CLI invocation.
     struct CliResult

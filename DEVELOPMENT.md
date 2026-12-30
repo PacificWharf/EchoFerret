@@ -115,9 +115,9 @@ responsibility. Prefer descriptive type names such as `CliResult` and
 | `echoferret::test` | Shared test helpers and mocks, distinct from GoogleTest's `::testing` |
 | `cli_parser` | Independent parser API, reusable outside Echo Ferret |
 
-The current CLI declares `echoferret::run_cli()` and `echoferret::CliResult`.
-The planned reorganization moves both into `echoferret::cli`. Keep `main()`
-in the global namespace and `version` in `echoferret`.
+[`cli.hpp`](src/cli/cli.hpp) declares `run_cli()` and `CliResult` in
+`echoferret::cli`. Keep `main()` in the global namespace and `version`
+in `echoferret`.
 
 Use anonymous namespaces in `.cpp` files for file-local helpers and test-local
 declarations. Keep anonymous namespaces out of shared headers. Prefer explicit
@@ -136,24 +136,17 @@ Keep development script tests under `tests/scripts/`. Keep mocks, data and
 helpers local to the tests that use them. Move shared ones to `tests/mocks/`,
 `tests/fixtures/` and `tests/helpers/` respectively as needed.
 
-The current files still use their original paths. The first reorganization
-will use the following layout.
-
-| Current path | Planned path |
+| Source | Test |
 | --- | --- |
-| `src/cli.cpp` | `src/cli/cli.cpp` |
-| `src/cli.hpp` | `src/cli/cli.hpp` |
-| `src/main.cpp` | `src/cli/main.cpp` |
-| `tests/cli_test.cpp` | `tests/cli/cli.unit.test.cpp` |
-| `tests/version_test.cpp` | `tests/version.unit.test.cpp` |
-| `tests/doctor-fix.sh` | `tests/scripts/doctor-fix.sh` |
+| [`src/cli/cli.cpp`](src/cli/cli.cpp) | [`tests/cli/cli.unit.test.cpp`](tests/cli/cli.unit.test.cpp) |
+| [`src/version.hpp.in`](src/version.hpp.in) | [`tests/version.unit.test.cpp`](tests/version.unit.test.cpp) |
+| [`scripts/doctor.sh`](scripts/doctor.sh) | [`tests/scripts/doctor-fix.sh`](tests/scripts/doctor-fix.sh) |
 
 ## CMake organization
 
-The [root CMake configuration](CMakeLists.txt) currently defines all targets.
-Split configuration by build responsibility as the project grows. The first
-split will keep production targets in the root file and move test configuration
-to `tests/CMakeLists.txt`.
+The [root CMake configuration](CMakeLists.txt) defines the CLI executable
+and its static library. It loads the [test configuration](tests/CMakeLists.txt)
+only when `BUILD_TESTING` is enabled.
 
 - Keep a single `project()` declaration in the root. Manage version requirements,
   project metadata, shared C++ settings, build options and version header
@@ -314,7 +307,7 @@ handler uses the shared registry to resolve the requested topic.
 
 ### CLI application and entry point
 
-The executable and GoogleTest both call `echoferret::run_cli()` from the
+The executable and GoogleTest both call `echoferret::cli::run_cli()` from the
 `echoferret_cli` static library. It accepts the arguments after the executable
 name and returns a `CliResult` containing `exit_code`, `stdout_text` and
 `stderr_text`. It currently handles `version` and usage errors. The planned
@@ -492,7 +485,7 @@ already pass, it skips the prompt and installation. An installation failure
 or any unresolved check returns 2. Inspect the reported paths if a command
 remains missing after its package is installed.
 
-Run `sh tests/doctor-fix.sh` from the project root to check the prompt,
+Run `sh tests/scripts/doctor-fix.sh` from the project root to check the prompt,
 cancellation and recheck using temporary stand-ins for `sudo` and `dpkg-query`.
 The test never runs APT or requires elevated privileges.
 
@@ -565,7 +558,7 @@ configures `build-test/` with `BUILD_TESTING=ON` and builds `echoferret` and
 each test with CTest using `gtest_discover_tests()`. CTest prints details for
 failed tests. If a test fails or no tests are discovered, `make test` returns 2.
 
-The first test, [`VersionTest.MatchesProjectVersion`](tests/version_test.cpp),
+The first test, [`VersionTest.MatchesProjectVersion`](tests/version.unit.test.cpp),
 compares the generated `echoferret::version` string with `EXPECTED_VERSION`,
 which CMake supplies directly from `PROJECT_VERSION` when compiling the test.
 This checks header generation without running the CLI. We verified clean and
@@ -588,9 +581,9 @@ privileges, classify it as `priv` even if it exercises a complete workflow.
 | End-to-end | `<component>.e2e.test.cpp` | Exercise a few key paths through the assembled application, such as a policy lookup or daemon startup and shutdown. |
 | Privileged | `<component>.priv.test.cpp` | Verify behavior that requires elevation, such as access checks across isolated test accounts. |
 
-`make test` currently runs five unit tests. As the suite grows, explicitly
-include only `unit`, `int` and `e2e` in the default run. The individual
-`make test-*` commands are planned.
+`make test` currently runs five tests with the CTest label `unit`.
+As the suite grows, explicitly include only `unit`, `int` and `e2e` in
+the default run. The individual `make test-*` commands are planned.
 
 **Only `make test-priv` may run privileged tests.** Build them in a separate
 executable and keep them out of default CTest discovery. Never run them
@@ -733,9 +726,9 @@ contribute to these percentages. Measure each objective independently.
 - **Review entry points.** An entry point may qualify for exclusion only when
   it forwards arguments, writes the prepared output and returns the selected
   exit code. Keep it in the source inventory and verify those operations
-  [manually](#manual-cli-checks). The CLI entry point in `src/main.cpp`
-  delegates validation and exit code selection to `run_cli()`, which remains
-  in scope for automated coverage.
+  [manually](#manual-cli-checks). The CLI entry point in
+  [`src/cli/main.cpp`](src/cli/main.cpp) delegates validation and exit code
+  selection to `run_cli()`, which remains in scope for automated coverage.
 - **Account for exclusions.** Exclude third-party code, standard library implementations,
   generated code and test code from application coverage. Each additional exclusion,
   including a qualifying entry point, requires explicit maintainer review, approval

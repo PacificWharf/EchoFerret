@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace echoferret
+namespace echoferret::cli
 {
     CliResult run_cli(const std::vector<std::string_view>& arguments)
     {
@@ -24,7 +24,7 @@ namespace echoferret
 
         return CliResult{
             .exit_code = 0,
-            .stdout_text = std::string{version} + "\n",
+            .stdout_text = std::string{echoferret::version} + "\n",
             .stderr_text = ""
         };
     }

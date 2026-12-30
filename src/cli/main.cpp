@@ -25,7 +25,7 @@ int main(int argc, char* argv[])
         arguments.emplace_back(argv[i]);
     }
 
-    const auto result = echoferret::run_cli(arguments);
+    const auto result = echoferret::cli::run_cli(arguments);
 
     std::cout << result.stdout_text;
     std::cerr << result.stderr_text;
