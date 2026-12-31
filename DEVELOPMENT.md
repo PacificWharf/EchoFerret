@@ -283,6 +283,50 @@ required and whether it can be a collection. Keep execution handlers in a
 separate registry owned by the application. This lets the parser work with
 any supplied command hierarchy, including test fixtures with no handlers.
 
+### Command definition validation
+
+Validate the registry separately from parsing user input. Check the
+[naming rules](#naming-conventions) at every level and require unique names
+among siblings, including at the root. The same name can appear under
+different parents.
+
+[`validate_commands()`](src/cli/parser/command_validation.hpp) returns
+all [definition errors](src/cli/parser/definition_error.hpp) in deterministic
+order so developers can correct them together. An empty list means validation
+succeeded. The reusable validator accepts an empty string for `summary`.
+Echo Ferret's application tests should require a nonblank summary for every
+command and group so help listings are complete.
+
+Visit definitions in depth-first pre-order, following declaration order
+among siblings. Report every applicable error on a definition before
+visiting its children. Keep the following order so diagnostics follow the
+source and tests can compare the complete error vector directly.
+
+1. Report `InvalidCommandName` if the name violates the naming rules.
+2. Check for an exact, case-sensitive match with any earlier sibling,
+   even if the name is invalid. Report `DuplicateCommandName` once for
+   each occurrence after the first.
+3. Apply any future metadata checks in their documented order.
+4. Visit all subcommands, even under invalid or duplicate parents, before
+   moving to the next sibling. Return errors in traversal order without
+   sorting them afterward.
+
+Each error records two paths of equal length. `command_path` preserves the
+names as declared. `definition_path` records the corresponding zero-based
+indices, starting in the root registry. Each subsequent index selects a
+child in the previous definition's `subcommands` vector.
+
+For example, suppose the first two root definitions are both named
+`policies` and each has a single child named `Show`. The two children
+have identical names, but their index paths identify distinct definitions.
+The expected errors appear in this order.
+
+| Error code | `command_path` | `definition_path` |
+| --- | --- | --- |
+| `InvalidCommandName` | `{"policies", "Show"}` | `{0, 0}` |
+| `DuplicateCommandName` | `{"policies"}` | `{1}` |
+| `InvalidCommandName` | `{"policies", "Show"}` | `{1, 0}` |
+
 ### Parser results and dispatch
 
 Treat parsing as a pure function of read-only command metadata and the argument
