@@ -4,6 +4,9 @@
  */
 #pragma once
 
+#include "argument_value.hpp"
+
+#include <map>
 #include <string>
 #include <vector>
 
@@ -14,6 +17,9 @@ namespace cli_parser
     {
         /// Command names in order, from the top-level command to the selected subcommand.
         std::vector<std::string> command_path;
+
+        /// Converted positional values keyed by argument name. Omitted arguments have no entry.
+        std::map<std::string, ArgumentValue> positional_arguments{};
 
         /**
          * @brief Compares two parsed commands.
