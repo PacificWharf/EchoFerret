@@ -1,10 +1,13 @@
 #include "parser.hpp"
 
 #include <gtest/gtest.h>
+#include <cstdint>
+#include <string>
 #include <vector>
 
 namespace
 {
+    using cli_parser::ArgumentType;
     using cli_parser::CommandDefinition;
     using cli_parser::parse;
     using cli_parser::ParseError;
@@ -155,6 +158,435 @@ namespace
             .argument_index = 1
         };
         const auto actual = parse(commands, {"version", "extra"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    /// Test-only commands for positional parsing, independent of the recognition tests.
+    const std::vector<CommandDefinition> positional_commands{
+        {
+            .name = "policies",
+            .summary = "Manage policies.",
+            .subcommands = {
+                {
+                    .name = "show",
+                    .summary = "Show a policy.",
+                    .arguments = {{.name = "id", .type = ArgumentType::UnsignedInteger}}
+                },
+                {
+                    .name = "exclusions",
+                    .summary = "Manage exclusions.",
+                    .subcommands = {
+                        {
+                            .name = "add",
+                            .summary = "Exclude a path from a policy.",
+                            .arguments = {
+                                {.name = "id", .type = ArgumentType::UnsignedInteger},
+                                {.name = "path"}
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            .name = "compare",
+            .summary = "Compare two snapshots.",
+            .arguments = {{.name = "source"}, {.name = "destination"}}
+        },
+        {
+            .name = "list",
+            .summary = "List a page of results.",
+            .arguments = {
+                {.name = "offset", .type = ArgumentType::UnsignedInteger, .required = false},
+                {.name = "limit", .type = ArgumentType::UnsignedInteger, .required = false}
+            }
+        },
+        {
+            .name = "export",
+            .summary = "Export a report.",
+            .arguments = {
+                {.name = "path"},
+                {
+                    .name = "format",
+                    .type = ArgumentType::Enumeration,
+                    .required = false,
+                    .allowed_values = {"json", "csv"}
+                },
+                {.name = "include-details", .type = ArgumentType::Boolean, .required = false}
+            }
+        },
+        {
+            .name = "adjust",
+            .summary = "Adjust a reading.",
+            .arguments = {
+                {.name = "offset", .type = ArgumentType::Integer},
+                {.name = "scale", .type = ArgumentType::Float}
+            }
+        }
+    };
+
+    TEST(PositionalArgumentTest, ParsesSingleRequiredArgument)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"policies", "show"},
+            .positional_arguments = {{"id", std::uint64_t{20}}}
+        };
+        const auto actual = parse(positional_commands, {"policies", "show", "20"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, AssignsRequiredValuesInDeclarationOrder)
+    {
+        // The map sorts destination before source, but source consumes the first value.
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"compare"},
+            .positional_arguments = {
+                {"source", std::string{"before"}},
+                {"destination", std::string{"after"}}
+            }
+        };
+        const auto actual = parse(positional_commands, {"compare", "before", "after"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, AcceptsAllOptionalArguments)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"list"},
+            .positional_arguments = {
+                {"offset", std::uint64_t{10}},
+                {"limit", std::uint64_t{25}}
+            }
+        };
+        const auto actual = parse(positional_commands, {"list", "10", "25"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, AllowsAllOptionalArgumentsToBeOmitted)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"list"},
+            .positional_arguments = {}
+        };
+        const auto actual = parse(positional_commands, {"list"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, AssignsSingleValueToFirstOptionalArgument)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"list"},
+            .positional_arguments = {{"offset", std::uint64_t{0}}}
+        };
+        const auto actual = parse(positional_commands, {"list", "0"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, AcceptsRequiredArgumentWithoutTrailingOptionalArguments)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"export"},
+            .positional_arguments = {{"path", std::string{"report.csv"}}}
+        };
+        const auto actual = parse(positional_commands, {"export", "report.csv"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, OmitsOnlyTheUnsuppliedTrailingArgument)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"export"},
+            .positional_arguments = {
+                {"path", std::string{"report.csv"}},
+                {"format", std::string{"csv"}}
+            }
+        };
+        const auto actual = parse(positional_commands, {"export", "report.csv", "csv"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, PreservesMixedTypesIncludingExplicitFalse)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"export"},
+            .positional_arguments = {
+                {"path", std::string{"Reports, 2026.json"}},
+                {"format", std::string{"json"}},
+                {"include-details", false}
+            }
+        };
+        const auto actual = parse(
+            positional_commands, {"export", "Reports, 2026.json", "json", "false"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, AcceptsNegativeIntegerAndFloatingPointValues)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"adjust"},
+            .positional_arguments = {
+                {"offset", std::int64_t{-10}},
+                {"scale", -0.5}
+            }
+        };
+        const auto actual = parse(positional_commands, {"adjust", "-10", "-0.5"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, ParsesArgumentsAfterTheFullNestedCommandPath)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"policies", "exclusions", "add"},
+            .positional_arguments = {
+                {"id", std::uint64_t{20}},
+                {"path", std::string{"/var/log/example"}}
+            }
+        };
+        const auto actual = parse(
+            positional_commands, {"policies", "exclusions", "add", "20", "/var/log/example"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, ReportsFirstMissingRequiredArgument)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::MissingRequiredArgument,
+            .argument_name = "source"
+        };
+        const auto actual = parse(positional_commands, {"compare"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, ReportsMissingArgumentAfterAValidValue)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::MissingRequiredArgument,
+            .argument_name = "destination"
+        };
+        const auto actual = parse(positional_commands, {"compare", "before"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, ReportsMissingRequiredArgumentBeforeAnOption)
+    {
+        // The option ends positional input. The missing value has no input index.
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::MissingRequiredArgument,
+            .argument_name = "destination"
+        };
+        const auto actual = parse(positional_commands, {"compare", "before", "--verbose"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, ReportsAnEmptyNumericTokenAsInvalid)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidArgumentValue,
+            .argument_index = 2,
+            .argument_name = "id",
+            .expected_type = ArgumentType::UnsignedInteger
+        };
+        const auto actual = parse(positional_commands, {"policies", "show", ""});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, ReportsInvalidValueAfterAValidArgument)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidArgumentValue,
+            .argument_index = 2,
+            .argument_name = "scale",
+            .expected_type = ArgumentType::Float
+        };
+        const auto actual = parse(positional_commands, {"adjust", "-10", "large"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, CountsTheFullNestedCommandPathInTheErrorIndex)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidArgumentValue,
+            .argument_index = 3,
+            .argument_name = "id",
+            .expected_type = ArgumentType::UnsignedInteger
+        };
+        const auto actual = parse(
+            positional_commands, {"policies", "exclusions", "add", "-1", "/var/log/example"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, DoesNotSkipAnInvalidOptionalArgument)
+    {
+        // "true" would fit include-details, but it occupies the format position.
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidArgumentValue,
+            .argument_index = 2,
+            .argument_name = "format",
+            .expected_type = ArgumentType::Enumeration
+        };
+        const auto actual = parse(positional_commands, {"export", "report.csv", "true"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, RejectsAnInvalidTrailingOptionalArgument)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidArgumentValue,
+            .argument_index = 3,
+            .argument_name = "include-details",
+            .expected_type = ArgumentType::Boolean
+        };
+        const auto actual = parse(positional_commands, {"export", "report.csv", "csv", "yes"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, ReportsOnlyTheFirstInvalidValue)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidArgumentValue,
+            .argument_index = 1,
+            .argument_name = "offset",
+            .expected_type = ArgumentType::Integer
+        };
+        const auto actual = parse(positional_commands, {"adjust", "bad-offset", "bad-scale"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, ReportsInvalidValueBeforeALaterMissingArgument)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidArgumentValue,
+            .argument_index = 1,
+            .argument_name = "offset",
+            .expected_type = ArgumentType::Integer
+        };
+        const auto actual = parse(positional_commands, {"adjust", "bad-offset"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, ReportsFirstExtraValueAfterRequiredArguments)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::UnexpectedArgument,
+            .argument_index = 3
+        };
+        const auto actual = parse(positional_commands, {"policies", "show", "20", "21", "22"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(PositionalArgumentTest, RejectsExtraValueAfterAllOptionalArguments)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::UnexpectedArgument,
+            .argument_index = 3
+        };
+        const auto actual = parse(positional_commands, {"list", "10", "25", "50"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(OptionBoundaryTest, DoesNotConsumeAnOptionAsARequiredString)
+    {
+        // Neither the option nor the following token can supply the missing path.
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::MissingRequiredArgument,
+            .argument_name = "path"
+        };
+        const auto actual = parse(positional_commands, {"export", "--format", "json"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(OptionBoundaryTest, StopsAtABareDoubleHyphen)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::MissingRequiredArgument,
+            .argument_name = "path"
+        };
+        const auto actual = parse(positional_commands, {"export", "--", "report.csv"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(OptionBoundaryTest, ChecksForAnOptionBeforeNumericConversion)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::MissingRequiredArgument,
+            .argument_name = "id"
+        };
+        const auto actual = parse(positional_commands, {"policies", "show", "--verbose"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(OptionBoundaryTest, PreservesDoubleHyphensInsideAString)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"export"},
+            .positional_arguments = {{"path", std::string{"report--final.csv"}}}
+        };
+        const auto actual = parse(positional_commands, {"export", "report--final.csv"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    // Until option parsing is implemented, report the first unconsumed option.
+    TEST(OptionBoundaryTest, RejectsAnOptionBeforeAnyOptionalArguments)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::UnexpectedArgument,
+            .argument_index = 1
+        };
+        const auto actual = parse(positional_commands, {"list", "--verbose"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(OptionBoundaryTest, StopsBetweenOptionalArguments)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::UnexpectedArgument,
+            .argument_index = 2
+        };
+        const auto actual = parse(positional_commands, {"list", "10", "--verbose", "25"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(OptionBoundaryTest, RejectsTheFirstOptionAfterAllPositionalArguments)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::UnexpectedArgument,
+            .argument_index = 3
+        };
+        const auto actual = parse(
+            positional_commands, {"policies", "show", "20", "--format", "json", "--verbose"}
+        );
 
         EXPECT_EQ(expected, actual);
     }

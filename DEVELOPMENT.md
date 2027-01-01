@@ -372,12 +372,12 @@ daemon or application state.
 
 [`parse()`](src/cli/parser/parser.hpp) takes the command definitions and
 argument views by const vector reference to avoid copying either collection.
-The parser currently resolves case-sensitive command paths, including
-groups invoked alone. An empty argument list succeeds with an empty path.
-Any argument after an executable command produces `UnexpectedArgument`
-until positional arguments and options are supported. The CLI still uses
-its own argument checks. Once integrated, it will interpret an empty path
-as a request for general help.
+The parser resolves case-sensitive command paths, including groups invoked
+alone, and converts positional arguments for executable commands. An empty
+argument list succeeds with an empty path. Until option parsing is available,
+the first token left after positional parsing produces `UnexpectedArgument`.
+The CLI still uses its own argument checks. Once integrated, it will interpret
+an empty path as a request for general help.
 
 Return a [`ParseResult`](src/cli/parser/parse_result.hpp), an alias for
 `std::variant<ParsedCommand, ParseError>`. Tests can compare the entire
@@ -494,21 +494,23 @@ Declaring `{.name = "path"}` uses these defaults.
 | `required` | `true` | Set to `false` for an optional argument. |
 | `allowed_values` | Empty vector | For an enumeration, supply accepted spellings in help listing order. |
 
-`validate_commands()` checks argument definitions. Parsing positional values
-from user input is still planned. Only executable commands may declare
-positional arguments, with no fixed limit on their number. All arguments
-may be optional. See [positional argument validation](#positional-argument-validation)
+Validate definitions with `validate_commands()` before parsing user input.
+Only executable commands may declare positional arguments. There is no
+fixed limit on their number, and all may be optional.
+See [positional argument validation](#positional-argument-validation)
 for the registry checks and error order.
 
 After resolving the full command path, consume one input per definition
 from left to right. Stop at the end of the input or the first token beginning
-with `--`. Report the first missing required argument by name, even when
-there is no input token to index. Reject extra positional arguments.
-If conversion fails, report the error at that position. Never skip an
-optional argument to try a later definition.
+with `--`. Report the first missing required argument as `MissingRequiredArgument`
+with its declared name and no input index. If conversion fails, return
+`InvalidArgumentValue` with the name, expected type and zero-based input
+index, excluding the executable name. Never skip an optional argument to
+try a later definition. Report the first extra value as `UnexpectedArgument`.
 
 For a command declaring `<first> <second> [third] [fourth]` as integers,
-the following examples assume a registered `--verbose` flag.
+the following examples illustrate the planned behavior once the parser
+supports a registered `--verbose` flag.
 
 | Input after the command path | Expected result |
 | --- | --- |
