@@ -1,10 +1,11 @@
 /**
  * @file
- * @brief Validates command names and sibling uniqueness throughout a registry.
+ * @brief Validates command names, group structure and positional argument definitions.
  */
 #include "command_validation.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <regex>
 #include <string>
 #include <string_view>
@@ -22,17 +23,125 @@ namespace cli_parser
             std::vector<std::string> command_path;    ///< Names along the current path.
             std::vector<std::size_t> definition_path; ///< Matching zero-based sibling indices.
             DefinitionValidationResult errors;        ///< Errors in traversal order.
+
+            /**
+             * @brief Records an error at the current command path.
+             * @param[in] code The rule that failed.
+             * @param[in] argument_index Position of the argument, absent for command errors.
+             * @param[in] allowed_value_index Position of the offending value, if applicable.
+             */
+            void add_error(
+                DefinitionErrorCode code,
+                std::optional<std::size_t> argument_index = std::nullopt,
+                std::optional<std::size_t> allowed_value_index = std::nullopt
+            )
+            {
+                errors.push_back(DefinitionError{
+                    .code = code,
+                    .command_path = command_path,
+                    .definition_path = definition_path,
+                    .argument_index = argument_index,
+                    .allowed_value_index = allowed_value_index
+                });
+            }
         };
 
         /**
-         * @brief Checks a command name against the lowercase ASCII naming rules.
-         * @param[in] name The command name as declared.
-         * @return True if the entire name matches the command naming pattern.
+         * @brief Checks a command or argument name against the lowercase ASCII naming rules.
+         * @param[in] name The name as declared.
+         * @return True if the entire name matches the naming pattern.
          */
-        bool is_valid_command_name(const std::string& name)
+        bool is_valid_name(const std::string& name)
         {
             static const std::regex pattern{"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"};
             return std::regex_match(name, pattern);
+        }
+
+        /**
+         * @brief Checks the allowed values declared for one positional argument.
+         * @param[in] argument The argument definition to check.
+         * @param[in] argument_index Zero-based position in the command's arguments.
+         * @param[in,out] state Records errors at the current command path.
+         */
+        void validate_allowed_values(
+            const ArgumentDefinition& argument,
+            std::size_t argument_index,
+            ValidationState& state
+        )
+        {
+            const auto& values = argument.allowed_values;
+
+            if (argument.type != ArgumentType::Enumeration)
+            {
+                if (!values.empty())
+                {
+                    state.add_error(DefinitionErrorCode::UnexpectedAllowedValues, argument_index);
+                }
+                return;
+            }
+
+            if (values.empty())
+            {
+                state.add_error(DefinitionErrorCode::MissingAllowedValues, argument_index);
+                return;
+            }
+
+            std::unordered_set<std::string_view> seen_values;
+            for (std::size_t i = 0; i < values.size(); ++i)
+            {
+                const auto& value = values[i];
+
+                if (value.empty())
+                {
+                    state.add_error(DefinitionErrorCode::EmptyAllowedValue, argument_index, i);
+                }
+
+                // A repeated empty string violates both rules.
+                if (!seen_values.insert(value).second)
+                {
+                    state.add_error(DefinitionErrorCode::DuplicateAllowedValue, argument_index, i);
+                }
+            }
+        }
+
+        /**
+         * @brief Checks positional argument names, ordering and allowed values within one command.
+         * @param[in] arguments Positional arguments in declaration order.
+         * @param[in,out] state Records errors at the current command path.
+         */
+        void validate_arguments(
+            const std::vector<ArgumentDefinition>& arguments,
+            ValidationState& state
+        )
+        {
+            std::unordered_set<std::string_view> seen_names;
+            bool seen_optional = false;
+
+            for (std::size_t i = 0; i < arguments.size(); ++i)
+            {
+                const auto& argument = arguments[i];
+
+                if (!is_valid_name(argument.name))
+                {
+                    state.add_error(DefinitionErrorCode::InvalidArgumentName, i);
+                }
+
+                if (!seen_names.insert(argument.name).second)
+                {
+                    state.add_error(DefinitionErrorCode::DuplicateArgumentName, i);
+                }
+
+                if (!argument.required)
+                {
+                    seen_optional = true;
+                }
+                else if (seen_optional)
+                {
+                    state.add_error(DefinitionErrorCode::RequiredArgumentAfterOptional, i);
+                }
+
+                validate_allowed_values(argument, i, state);
+            }
         }
 
         /**
@@ -51,24 +160,23 @@ namespace cli_parser
                 state.command_path.push_back(command.name);
                 state.definition_path.push_back(i);
 
-                if (!is_valid_command_name(command.name))
+                if (!is_valid_name(command.name))
                 {
-                    state.errors.push_back(DefinitionError{
-                        .code = DefinitionErrorCode::InvalidCommandName,
-                        .command_path = state.command_path,
-                        .definition_path = state.definition_path
-                    });
+                    state.add_error(DefinitionErrorCode::InvalidCommandName);
                 }
 
                 // Even an invalid name can duplicate an earlier sibling.
                 if (!seen_names.insert(command.name).second)
                 {
-                    state.errors.push_back(DefinitionError{
-                        .code = DefinitionErrorCode::DuplicateCommandName,
-                        .command_path = state.command_path,
-                        .definition_path = state.definition_path
-                    });
+                    state.add_error(DefinitionErrorCode::DuplicateCommandName);
                 }
+
+                if (!command.subcommands.empty() && !command.arguments.empty())
+                {
+                    state.add_error(DefinitionErrorCode::ArgumentsOnCommandGroup);
+                }
+
+                validate_arguments(command.arguments, state);
 
                 if (!command.subcommands.empty())
                 {

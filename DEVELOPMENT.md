@@ -272,10 +272,10 @@ the full entry for detailed help. Registering a command makes it discoverable
 without adding help logic to its handler or maintaining a separate command list.
 
 Each [`CommandDefinition`](src/cli/parser/command_definition.hpp) stores its
-immediate subcommands in a `std::vector` to preserve help listing order. An
-empty vector identifies an executable command. A nonempty vector identifies
-a group that displays help when invoked alone. After a group name, the
-parser can always treat the next word as a subcommand name.
+immediate subcommands in declaration order for help listings. The
+`subcommands` vector defaults to empty, which identifies an executable
+command. A nonempty `subcommands` vector identifies a group. After a group
+name, the parser can always treat the next word as a subcommand name.
 
 Keep definitions as data. Declare [positional arguments](#positional-arguments)
 in order. For each option, specify whether it requires a value and whether
@@ -306,8 +306,11 @@ source and tests can compare the complete error vector directly.
 2. Check for an exact, case-sensitive match with any earlier sibling,
    even if the name is invalid. Report `DuplicateCommandName` once for
    each occurrence after the first.
-3. Apply any future metadata checks in their documented order.
-4. Visit all subcommands, even under invalid or duplicate parents, before
+3. Report `ArgumentsOnCommandGroup` once if the command declares both
+   positional arguments and subcommands.
+4. Check each [argument definition](#positional-argument-validation) in
+   declaration order, even on a group.
+5. Visit all subcommands, even under invalid or duplicate parents, before
    moving to the next sibling. Return errors in traversal order without
    sorting them afterward.
 
@@ -326,6 +329,39 @@ The expected errors appear in this order.
 | `InvalidCommandName` | `{"policies", "Show"}` | `{0, 0}` |
 | `DuplicateCommandName` | `{"policies"}` | `{1}` |
 | `InvalidCommandName` | `{"policies", "Show"}` | `{1, 0}` |
+
+#### Positional argument validation
+
+For each argument, `validate_commands()` reports all applicable errors in
+the following order before moving to the next argument.
+
+1. Report `InvalidArgumentName` for a name that violates the
+   [naming rules](#naming-conventions).
+2. Report `DuplicateArgumentName` for each exact, case-sensitive repeat
+   within the same command, even if the name is invalid.
+3. Report `RequiredArgumentAfterOptional` for each required argument
+   following any optional argument.
+4. Report `MissingAllowedValues` for an enumeration with an empty
+   `allowed_values` list or `UnexpectedAllowedValues` for a non-enumeration
+   with a nonempty list.
+5. For enumerations, check each value in declaration order. Report
+   `EmptyAllowedValue` for an empty string, then `DuplicateAllowedValue`
+   for each exact repeat after the first. Both apply to a repeated empty
+   string.
+
+Enumeration values may be any nonempty strings. Compare them without
+trimming or changing case. For example, `"JSON"`, `"json"` and `"read/write"`
+are three distinct valid choices.
+
+Keep both command paths on every error. Use the two optional indices in
+`DefinitionError` to locate the problem within that command's metadata.
+Both indices start at zero. An absent index means that level does not apply.
+
+| Error location | `argument_index` | `allowed_value_index` |
+| --- | --- | --- |
+| Command or group, including `ArgumentsOnCommandGroup` | Absent | Absent |
+| Argument or its list as a whole | Position in `arguments` | Absent |
+| Individual enumeration value | Position in `arguments` | Position in `allowed_values` |
 
 ### Parser results and dispatch
 
@@ -393,9 +429,9 @@ command needs no service.
 
 ### Naming conventions
 
-Use lowercase ASCII kebab-case for commands, subcommands and option names.
-Each command name must match `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. Apply the same
-rule to the part of an option name after `--`. Prefer complete, recognizable
+Use lowercase ASCII kebab-case for command, subcommand, positional argument
+and option names. Each name must match `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`.
+For options, check the name after `--`. Prefer complete, recognizable
 words and established abbreviations such as `config` or `dns`.
 
 - Use nouns for resource groups and verbs for operations. Prefer a hierarchy
@@ -446,16 +482,23 @@ offending argument or option without exposing sensitive values.
 
 ### Positional arguments
 
-The following rules describe planned parser behavior. Only executable
-commands may declare positional arguments. Each may declare zero or more,
-with no fixed parser limit.
+`CommandDefinition::arguments` stores positional arguments in declaration
+order as a `std::vector<ArgumentDefinition>`. It defaults to an empty vector,
+so commands such as `version` can omit it. Each
+[`ArgumentDefinition`](src/cli/parser/argument_definition.hpp) needs a name.
+Declaring `{.name = "path"}` uses these defaults.
 
-Store the definitions in `CommandDefinition::arguments` as an ordered
-`std::vector<ArgumentDefinition>`. Each definition has a name, an
-`ArgumentType` and a `required` flag that defaults to `true`. Registry
-validation must reject empty or duplicate argument names within a command,
-positional arguments on groups and any required argument declared after an
-optional one (`RequiredArgumentAfterOptional`). All arguments may be optional.
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `type` | `ArgumentType::String` | Preserve the supplied text. |
+| `required` | `true` | Set to `false` for an optional argument. |
+| `allowed_values` | Empty vector | For an enumeration, supply accepted spellings in help listing order. |
+
+`validate_commands()` checks argument definitions. Parsing positional values
+from user input is still planned. Only executable commands may declare
+positional arguments, with no fixed limit on their number. All arguments
+may be optional. See [positional argument validation](#positional-argument-validation)
+for the registry checks and error order.
 
 After resolving the full command path, consume one input per definition
 from left to right. Stop at the end of the input or the first token beginning

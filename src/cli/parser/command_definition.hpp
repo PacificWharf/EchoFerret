@@ -4,6 +4,8 @@
  */
 #pragma once
 
+#include "argument_definition.hpp"
+
 #include <string>
 #include <vector>
 
@@ -15,6 +17,9 @@ namespace cli_parser
     {
         std::string name;    ///< Case-sensitive name at this level of the hierarchy.
         std::string summary; ///< Short description for help listings.
+
+        /// Positional arguments in declaration order. Leave empty for command groups.
+        std::vector<ArgumentDefinition> arguments{};
 
         /// Immediate subcommands in the order they should appear in help.
         std::vector<CommandDefinition> subcommands{};

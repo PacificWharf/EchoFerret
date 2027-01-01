@@ -12,7 +12,8 @@
 namespace cli_parser
 {
     /**
-     * @brief Checks command names and sibling uniqueness at every level.
+     * @brief Checks command names, sibling uniqueness, group structure and positional
+     *        argument definitions at every level.
      *
      * @param[in] commands Top-level commands and their nested subcommands.
      * @return All definition errors in deterministic order, or an empty
