@@ -277,9 +277,9 @@ empty vector identifies an executable command. A nonempty vector identifies
 a group that displays help when invoked alone. After a group name, the
 parser can always treat the next word as a subcommand name.
 
-Keep definitions as data. Describe positional arguments in order and record
-their names, types and constraints. For options, include whether a value is
-required and whether it can be a collection. Keep execution handlers in a
+Keep definitions as data. Declare [positional arguments](#positional-arguments)
+in order. For each option, specify whether it requires a value and whether
+that value can be a collection. Keep execution handlers in a
 separate registry owned by the application. This lets the parser work with
 any supplied command hierarchy, including test fixtures with no handlers.
 
@@ -350,8 +350,9 @@ result directly, including which of the two alternatives it holds.
 - **Parsed command** — The ordered command path, positional arguments keyed by
   their declared names, and options keyed by name without the `--` prefix.
   Preserve the types of converted values, including Boolean flags and collections.
-  Include only options the user supplied. The application applies defaults
-  so it can distinguish an omitted option from an explicit choice.
+  Include only positional arguments and options the user supplied. The
+  application applies defaults so it can distinguish an omitted value
+  from an explicit choice.
 - **Parse error** — Stop at the first error. Later arguments may depend on a
   command the parser could not resolve. For command lookup errors and unexpected
   arguments, return a [`ParseError`](src/cli/parser/parse_error.hpp) with a
@@ -434,7 +435,7 @@ positional arguments are allowed.
   that consume exactly one separate argument, as in `--format json`.
   Reserve every argument beginning with `--` for options. In `--format --verbose`,
   report a missing value for `--format`. A single leading hyphen can be part of
-  a value such as `-10` if the declared type and range permit it.
+  a value such as `-10` if the declared type permits it.
 - Allow each option or flag at most once per invocation. Reject a second
   occurrence even if its value matches the first. This catches mistakes that
   silently overriding a value would hide.
@@ -442,6 +443,68 @@ positional arguments are allowed.
 Validate all input before invoking the requested operation. On a usage error,
 the CLI writes a diagnostic to standard error and returns 2. Identify the
 offending argument or option without exposing sensitive values.
+
+### Positional arguments
+
+The following rules describe planned parser behavior. Only executable
+commands may declare positional arguments. Each may declare zero or more,
+with no fixed parser limit.
+
+Store the definitions in `CommandDefinition::arguments` as an ordered
+`std::vector<ArgumentDefinition>`. Each definition has a name, an
+`ArgumentType` and a `required` flag that defaults to `true`. Registry
+validation must reject empty or duplicate argument names within a command,
+positional arguments on groups and any required argument declared after an
+optional one (`RequiredArgumentAfterOptional`). All arguments may be optional.
+
+After resolving the full command path, consume one input per definition
+from left to right. Stop at the end of the input or the first token beginning
+with `--`. Report the first missing required argument by name, even when
+there is no input token to index. Reject extra positional arguments.
+If conversion fails, report the error at that position. Never skip an
+optional argument to try a later definition.
+
+For a command declaring `<first> <second> [third] [fourth]` as integers,
+the following examples assume a registered `--verbose` flag.
+
+| Input after the command path | Expected result |
+| --- | --- |
+| `1 --verbose` | Missing required argument `second` |
+| `1 2 --verbose` | Store `first = 1` and `second = 2`, then process the flag |
+| `1 2 4 --verbose` | Store `4` as `third`, omit `fourth`, then process the flag |
+| `1 2 3 4 5` | Unexpected argument `5` |
+
+Store converted values by their declared names in
+`ParsedCommand::positional_arguments` using `std::map<std::string, ArgumentValue>`.
+An omitted optional argument has no entry in the map.
+
+### Argument types and validation
+
+Use the same scalar types for positional arguments and options that take
+values. Define `ArgumentValue` as a `std::variant` with the five storage
+types below. `String` and `Enumeration` both store a `std::string`.
+
+| `ArgumentType` | C++ storage | Accepted input |
+| --- | --- | --- |
+| `String` | `std::string` | Preserve the supplied text, including case, whitespace, punctuation and commas. |
+| `Integer` | `std::int64_t` | Signed decimal integers such as `-42`, `0` and `42`. |
+| `UnsignedInteger` | `std::uint64_t` | Decimal integers with no sign, including zero. |
+| `Float` | `double` | Finite decimal values, including `42`, `-0.5` and scientific notation such as `1e6`. |
+| `Boolean` | `bool` | Exactly `true` or `false`. A flag such as `--verbose` consumes no value. |
+| `Enumeration` | `std::string` | An exact, case-sensitive match from the definition's `allowed_values`, also available for help listings. |
+
+Use `std::from_chars()` for numeric conversion. Require successful conversion
+of the entire token within the storage type's range. Accept leading zeros
+as decimal (`0042` means `42`). Reject a leading `+`, surrounding whitespace,
+hexadecimal notation, trailing characters and out-of-range values. Reject
+fractions and exponents for integers. Reject non-finite floating-point
+values, including `NaN` and `Infinity`.
+
+The parser checks syntax, representability and membership in declared
+enumerations. The consuming application enforces domain rules, including
+minimum and maximum values. For example, `70000` fits an `UnsignedInteger`,
+but the application must reject it as a port number. Keep application limits
+out of parser metadata.
 
 ### Collection values
 
@@ -669,6 +732,12 @@ Compare the complete [structured result](#parser-results-and-dispatch) in memory
 including value types and any unexpected fields. For example, use a test-only
 `policies show` definition to exercise the example above without implementing
 policy lookup. Check structured errors independently of diagnostic formatting.
+
+Test [positional arguments](#positional-arguments) with required, optional
+and mixed declarations. Check both stopping conditions and verify omitted
+arguments are absent. Cover numeric boundaries and overflow, partial
+conversions, non-finite floats, exact Boolean and enumeration matches, and
+preservation of string values.
 
 Check that registered names follow the naming rules. Cover invalid ordering, case
 mismatches, missing values, unsupported syntax and repeated flags or options.
