@@ -278,10 +278,54 @@ command. A nonempty `subcommands` vector identifies a group. After a group
 name, the parser can always treat the next word as a subcommand name.
 
 Keep definitions as data. Declare [positional arguments](#positional-arguments)
-in order. For each option, specify whether it requires a value and whether
-that value can be a collection. Keep execution handlers in a
-separate registry owned by the application. This lets the parser work with
-any supplied command hierarchy, including test fixtures with no handlers.
+in the order users supply them and [options](#option-definitions) in help listing order.
+Keep execution handlers in a separate registry owned by the application.
+This lets the parser work with any supplied command hierarchy, including
+test fixtures with no handlers.
+
+#### Shared value definitions
+
+The current parser stores `type` and `allowed_values` directly on
+[`ArgumentDefinition`](src/cli/parser/argument_definition.hpp). The planned
+refactor moves both fields into `ValueDefinition` and renames `ArgumentType`
+to `ValueType`. Define both shared types in `value_definition.hpp`.
+
+| `ValueDefinition` field | Type | Default |
+| --- | --- | --- |
+| `type` | `ValueType` | `ValueType::String` |
+| `allowed_values` | `std::vector<std::string>` | Empty vector |
+
+Use composition so positional arguments, scalar options and individual
+collection elements share the same [conversion rules](#argument-types-and-validation)
+and enumeration checks. Pass the shared definition and input text to
+`convert_argument_value()`. The caller handles names, presence and ordering.
+
+Keep `name` and `required` on `ArgumentDefinition`, add a help `summary` and
+store a `ValueDefinition` in `value`. Even an optional positional argument
+has a value definition so the parser knows how to convert it when supplied.
+
+#### Option definitions
+
+The planned `CommandDefinition::options` member is a
+`std::vector<OptionDefinition>` in help listing order. Only executable
+commands may declare options. Reject option declarations on command groups.
+Each command explicitly lists the options it accepts. Reuse definitions
+across commands by including them in each list. There is no inheritance.
+
+Use one `OptionDefinition` for all three kinds. Store the `name` without
+the `--` prefix and include a `summary` for help. Default `kind` to
+`OptionKind::Flag` and leave the `std::optional<ValueDefinition>` field
+`value` empty. Validate the following combinations when checking the registry.
+
+| `OptionKind` | `value` | Input consumed after the option name | Example |
+| --- | --- | --- | --- |
+| `Flag` | Prohibited | None | `--verbose` |
+| `Scalar` | Required | One token converted to the declared type | `--format json` |
+| `Collection` | Required | One token split into [typed elements](#collection-values) | `--severity moderate,severe` |
+
+`OptionDefinition` has no `required` field. The application decides which
+options must be present and which combinations are permitted. Once a user
+supplies a scalar or collection option, the parser requires its value.
 
 ### Command definition validation
 
@@ -293,9 +337,9 @@ different parents.
 [`validate_commands()`](src/cli/parser/command_validation.hpp) returns
 all [definition errors](src/cli/parser/definition_error.hpp) in deterministic
 order so developers can correct them together. An empty list means validation
-succeeded. The reusable validator accepts an empty string for `summary`.
-Echo Ferret's application tests should require a nonblank summary for every
-command and group so help listings are complete.
+succeeded. The reusable validator accepts empty summaries. Echo Ferret's
+application tests should require a nonblank summary for every command,
+group, positional argument and option so help listings are complete.
 
 Visit definitions in depth-first pre-order, following declaration order
 among siblings. Report every applicable error on a definition before
@@ -383,26 +427,26 @@ Return a [`ParseResult`](src/cli/parser/parse_result.hpp), an alias for
 `std::variant<ParsedCommand, ParseError>`. Tests can compare the entire
 result directly, including which of the two alternatives it holds.
 
-- **Parsed command** — The ordered command path, positional arguments keyed by
-  their declared names, and options keyed by name without the `--` prefix.
-  Preserve the types of converted values, including Boolean flags and collections.
-  Include only positional arguments and options the user supplied. The
-  application applies defaults so it can distinguish an omitted value
-  from an explicit choice.
+- **Parsed command** — Keep the ordered command path and typed positional
+  arguments keyed by their declared names. Once option parsing is available,
+  store typed scalar and collection values by option name and record flag
+  presence separately. Omit the `--` prefix from both. Include only what
+  the user supplied so the application can apply defaults.
 - **Parse error** — Stop at the first error. Later arguments may depend on a
   command the parser could not resolve. For command lookup errors and unexpected
   arguments, return a [`ParseError`](src/cli/parser/parse_error.hpp) with a
   machine-readable code and the zero-based index of the offending argument,
   excluding the executable name. Keep diagnostic wording and exit codes in the CLI.
 
-For example, given suitable metadata, parsing
+With option support, the planned command
 `echoferret policies show 20 --verbose --format json` would yield these values.
 
 | Field | Expected data |
 | --- | --- |
 | Command path | `["policies", "show"]` |
 | Positional arguments | `id` is the integer `20` |
-| Options | `verbose` is the Boolean `true` and `format` is the string `"json"` |
+| Flags | The set contains `verbose` |
+| Options | `format` is the string `"json"` |
 
 The CLI handles the result. It formats errors, selects the process exit code
 and dispatches validated commands to their handlers. Keep help behavior in the
@@ -467,8 +511,8 @@ positional arguments are allowed.
   Preserve the original spelling and capitalization of strings and paths.
 - Accept only long options. Reject short forms such as `-v`, aliases and
   equals-separated forms such as `--format=json`.
-- Use metadata to distinguish Boolean flags, which take no value, from options
-  that consume exactly one separate argument, as in `--format json`.
+- Use metadata to distinguish flags, which take no value, from scalar and
+  collection options, which consume one separate argument, as in `--format json`.
   Reserve every argument beginning with `--` for options. In `--format --verbose`,
   report a missing value for `--format`. A single leading hyphen can be part of
   a value such as `-10` if the declared type permits it.
@@ -480,13 +524,31 @@ Validate all input before invoking the requested operation. On a usage error,
 the CLI writes a diagnostic to standard error and returns 2. Identify the
 offending argument or option without exposing sensitive values.
 
+### Flag handling
+
+When implementing option parsing, store supplied flag names in
+`ParsedCommand::flags` as a `std::unordered_set<std::string>`. Flag order
+has no meaning. Reject a repeated flag at its second occurrence even though
+the set can only store each name once.
+
+The application checks presence with expressions such as
+`flags.contains("verbose")` and decides what each flag does. The parser
+keeps `no-output` intact and gives the `no-` prefix no special meaning.
+
+| Example input | Planned parser result |
+| --- | --- |
+| `--verbose --no-output` | The flag set contains `verbose` and `no-output` |
+| `--no-output --verbose` | The same flag set |
+| `--enabled false` | The scalar option `enabled` holds Boolean `false` |
+
 ### Positional arguments
 
 `CommandDefinition::arguments` stores positional arguments in declaration
 order as a `std::vector<ArgumentDefinition>`. It defaults to an empty vector,
 so commands such as `version` can omit it. Each
 [`ArgumentDefinition`](src/cli/parser/argument_definition.hpp) needs a name.
-Declaring `{.name = "path"}` uses these defaults.
+Declaring `{.name = "path"}` uses these current defaults. The planned
+[shared value definitions](#shared-value-definitions) preserve them.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -526,16 +588,16 @@ An omitted optional argument has no entry in the map.
 ### Argument types and validation
 
 Use the same scalar types for positional arguments and options that take
-values. Define `ArgumentValue` as a `std::variant` with the five storage
-types below. `String` and `Enumeration` both store a `std::string`.
+values. `ArgumentValue` is a `std::variant` with the five storage types
+below. `String` and `Enumeration` both store a `std::string`.
 
-| `ArgumentType` | C++ storage | Accepted input |
+| Current `ArgumentType` / planned `ValueType` | C++ storage | Accepted input |
 | --- | --- | --- |
 | `String` | `std::string` | Preserve the supplied text, including case, whitespace, punctuation and commas. |
 | `Integer` | `std::int64_t` | Signed decimal integers such as `-42`, `0` and `42`. |
 | `UnsignedInteger` | `std::uint64_t` | Decimal integers with no sign, including zero. |
 | `Float` | `double` | Finite decimal values, including `42`, `-0.5` and scientific notation such as `1e6`. |
-| `Boolean` | `bool` | Exactly `true` or `false`. A flag such as `--verbose` consumes no value. |
+| `Boolean` | `bool` | Exactly `true` or `false`, as in `--enabled false`. |
 | `Enumeration` | `std::string` | An exact, case-sensitive match from the definition's `allowed_values`, also available for help listings. |
 
 Use `std::from_chars()` for numeric conversion. Require successful conversion
@@ -786,6 +848,10 @@ preservation of string values.
 
 Check that registered names follow the naming rules. Cover invalid ordering, case
 mismatches, missing values, unsupported syntax and repeated flags or options.
+Test that registry validation rejects options on groups, value definitions
+on flags and missing value definitions on scalar or collection options.
+Verify that reordering flags produces equal results, an omitted flag is absent,
+and a supplied Boolean `false` remains distinguishable from an omitted option.
 For collections, test duplicates after type conversion as well as after trimming.
 The examples below assume a severity enumeration and a scalar output path.
 
