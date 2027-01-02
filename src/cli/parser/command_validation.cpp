@@ -20,9 +20,9 @@ namespace cli_parser
         /// Shared by all levels of a single registry traversal.
         struct ValidationState
         {
-            std::vector<std::string> command_path;    ///< Names along the current path.
-            std::vector<std::size_t> definition_path; ///< Matching zero-based sibling indices.
-            DefinitionValidationResult errors;        ///< Errors in traversal order.
+            std::vector<std::string> command_path;       ///< Names along the current path.
+            std::vector<std::size_t> command_index_path; ///< Matching zero-based sibling indices.
+            DefinitionValidationResult errors;           ///< Errors in traversal order.
 
             /**
              * @brief Records an error at the current command path.
@@ -39,7 +39,7 @@ namespace cli_parser
                 errors.push_back(DefinitionError{
                     .code = code,
                     .command_path = command_path,
-                    .definition_path = definition_path,
+                    .command_index_path = command_index_path,
                     .argument_index = argument_index,
                     .allowed_value_index = allowed_value_index
                 });
@@ -158,7 +158,7 @@ namespace cli_parser
             {
                 const auto& command = commands[i];
                 state.command_path.push_back(command.name);
-                state.definition_path.push_back(i);
+                state.command_index_path.push_back(i);
 
                 if (!is_valid_name(command.name))
                 {
@@ -185,7 +185,7 @@ namespace cli_parser
 
                 // Restore the parent's path before visiting the next sibling.
                 state.command_path.pop_back();
-                state.definition_path.pop_back();
+                state.command_index_path.pop_back();
             }
         }
     }

@@ -62,7 +62,7 @@ namespace
             {
                 .code = DefinitionErrorCode::InvalidCommandName,
                 .command_path = {name},
-                .definition_path = {0}
+                .command_index_path = {0}
             }
         };
         const auto actual = validate_commands({{.name = name, .summary = ""}});
@@ -82,7 +82,7 @@ namespace
             {
                 .code = DefinitionErrorCode::InvalidArgumentName,
                 .command_path = {"show"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 0
             }
         };
@@ -152,12 +152,12 @@ namespace
             {
                 .code = DefinitionErrorCode::DuplicateCommandName,
                 .command_path = {"policies", "show"},
-                .definition_path = {0, 2}
+                .command_index_path = {0, 2}
             },
             {
                 .code = DefinitionErrorCode::DuplicateCommandName,
                 .command_path = {"policies", "show"},
-                .definition_path = {0, 3}
+                .command_index_path = {0, 3}
             }
         };
 
@@ -175,17 +175,17 @@ namespace
             {
                 .code = DefinitionErrorCode::InvalidCommandName,
                 .command_path = {"Version"},
-                .definition_path = {1}
+                .command_index_path = {1}
             },
             {
                 .code = DefinitionErrorCode::InvalidCommandName,
                 .command_path = {"Version"},
-                .definition_path = {2}
+                .command_index_path = {2}
             },
             {
                 .code = DefinitionErrorCode::DuplicateCommandName,
                 .command_path = {"Version"},
-                .definition_path = {2}
+                .command_index_path = {2}
             }
         };
 
@@ -203,17 +203,17 @@ namespace
             {
                 .code = DefinitionErrorCode::InvalidCommandName,
                 .command_path = {"policies", "Show"},
-                .definition_path = {0, 0}
+                .command_index_path = {0, 0}
             },
             {
                 .code = DefinitionErrorCode::DuplicateCommandName,
                 .command_path = {"policies"},
-                .definition_path = {1}
+                .command_index_path = {1}
             },
             {
                 .code = DefinitionErrorCode::InvalidCommandName,
                 .command_path = {"policies", "Show"},
-                .definition_path = {1, 0}
+                .command_index_path = {1, 0}
             }
         };
 
@@ -241,17 +241,17 @@ namespace
             {
                 .code = DefinitionErrorCode::InvalidCommandName,
                 .command_path = {"Policies"},
-                .definition_path = {0}
+                .command_index_path = {0}
             },
             {
                 .code = DefinitionErrorCode::InvalidCommandName,
                 .command_path = {"Policies", "exclusions", "Add"},
-                .definition_path = {0, 1, 0}
+                .command_index_path = {0, 1, 0}
             },
             {
                 .code = DefinitionErrorCode::InvalidCommandName,
                 .command_path = {"Findings"},
-                .definition_path = {1}
+                .command_index_path = {1}
             }
         };
 
@@ -294,13 +294,13 @@ namespace
             {
                 .code = DefinitionErrorCode::DuplicateArgumentName,
                 .command_path = {"compare"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 2
             },
             {
                 .code = DefinitionErrorCode::DuplicateArgumentName,
                 .command_path = {"compare"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 3
             }
         };
@@ -323,13 +323,13 @@ namespace
             {
                 .code = DefinitionErrorCode::RequiredArgumentAfterOptional,
                 .command_path = {"compare"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 1
             },
             {
                 .code = DefinitionErrorCode::RequiredArgumentAfterOptional,
                 .command_path = {"compare"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 2
             }
         };
@@ -374,13 +374,13 @@ namespace
             {
                 .code = DefinitionErrorCode::MissingAllowedValues,
                 .command_path = {"export"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 0
             },
             {
                 .code = DefinitionErrorCode::UnexpectedAllowedValues,
                 .command_path = {"export"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 1
             }
         };
@@ -408,35 +408,35 @@ namespace
             {
                 .code = DefinitionErrorCode::EmptyAllowedValue,
                 .command_path = {"export"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 1,
                 .allowed_value_index = 0
             },
             {
                 .code = DefinitionErrorCode::DuplicateAllowedValue,
                 .command_path = {"export"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 1,
                 .allowed_value_index = 2
             },
             {
                 .code = DefinitionErrorCode::EmptyAllowedValue,
                 .command_path = {"export"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 1,
                 .allowed_value_index = 3
             },
             {
                 .code = DefinitionErrorCode::DuplicateAllowedValue,
                 .command_path = {"export"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 1,
                 .allowed_value_index = 3
             },
             {
                 .code = DefinitionErrorCode::DuplicateAllowedValue,
                 .command_path = {"export"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 1,
                 .allowed_value_index = 4
             }
@@ -460,31 +460,31 @@ namespace
             {
                 .code = DefinitionErrorCode::InvalidArgumentName,
                 .command_path = {"show"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 1
             },
             {
                 .code = DefinitionErrorCode::InvalidArgumentName,
                 .command_path = {"show"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 2
             },
             {
                 .code = DefinitionErrorCode::DuplicateArgumentName,
                 .command_path = {"show"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 2
             },
             {
                 .code = DefinitionErrorCode::RequiredArgumentAfterOptional,
                 .command_path = {"show"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 2
             },
             {
                 .code = DefinitionErrorCode::MissingAllowedValues,
                 .command_path = {"show"},
-                .definition_path = {0},
+                .command_index_path = {0},
                 .argument_index = 2
             }
         };
@@ -510,23 +510,23 @@ namespace
             {
                 .code = DefinitionErrorCode::DuplicateCommandName,
                 .command_path = {"policies"},
-                .definition_path = {1}
+                .command_index_path = {1}
             },
             {
                 .code = DefinitionErrorCode::ArgumentsOnCommandGroup,
                 .command_path = {"policies"},
-                .definition_path = {1}
+                .command_index_path = {1}
             },
             {
                 .code = DefinitionErrorCode::InvalidArgumentName,
                 .command_path = {"policies"},
-                .definition_path = {1},
+                .command_index_path = {1},
                 .argument_index = 1
             },
             {
                 .code = DefinitionErrorCode::InvalidArgumentName,
                 .command_path = {"policies", "show"},
-                .definition_path = {1, 1},
+                .command_index_path = {1, 1},
                 .argument_index = 0
             }
         };

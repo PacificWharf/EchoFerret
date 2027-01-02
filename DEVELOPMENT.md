@@ -363,7 +363,7 @@ order includes the planned option checks.
    sorting them afterward.
 
 Each error records two paths of equal length. `command_path` preserves the
-names as declared. `definition_path` records the corresponding zero-based
+names as declared. `command_index_path` records the corresponding zero-based
 indices, starting in the root registry. Each subsequent index selects a
 child in the previous definition's `subcommands` vector.
 
@@ -372,7 +372,7 @@ For example, suppose the first two root definitions are both named
 have identical names, but their index paths identify distinct definitions.
 The expected errors appear in this order.
 
-| Error code | `command_path` | `definition_path` |
+| Error code | `command_path` | `command_index_path` |
 | --- | --- | --- |
 | `InvalidCommandName` | `{"policies", "Show"}` | `{0, 0}` |
 | `DuplicateCommandName` | `{"policies"}` | `{1}` |

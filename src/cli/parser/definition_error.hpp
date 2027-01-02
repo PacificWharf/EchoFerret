@@ -47,7 +47,7 @@ namespace cli_parser
 
         /// Zero-based indices matching command_path, starting in the top-level
         /// registry and continuing through each parent's subcommands.
-        std::vector<std::size_t> definition_path;
+        std::vector<std::size_t> command_index_path;
 
         /// Zero-based position in the command's arguments for an argument error.
         std::optional<std::size_t> argument_index{};
