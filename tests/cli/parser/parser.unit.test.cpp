@@ -8,11 +8,13 @@
 namespace
 {
     using cli_parser::CommandDefinition;
+    using cli_parser::OptionKind;
     using cli_parser::parse;
     using cli_parser::ParseError;
     using cli_parser::ParseErrorCode;
     using cli_parser::ParseResult;
     using cli_parser::ParsedCommand;
+    using cli_parser::ValueDefinition;
     using cli_parser::ValueType;
 
     /// Test-only command hierarchy shared by the command recognition tests.
@@ -791,5 +793,300 @@ namespace
         FlagSyntax,
         InvalidFlagSyntaxTest,
         ::testing::Values("-v", "--", "---verbose", "--Verbose", "--no_output", "--verbose=true")
+    );
+
+    /// Test-only commands covering all six scalar types alongside flags and positionals.
+    const std::vector<CommandDefinition> scalar_commands{
+        {
+            .name = "policies",
+            .summary = "Manage policies.",
+            .subcommands = {
+                {
+                    .name = "show",
+                    .summary = "Show a policy.",
+                    .arguments = {{.name = "id", .value = {.type = ValueType::UnsignedInteger}}},
+                    .options = {
+                        {.name = "verbose"},
+                        {
+                            .name = "format",
+                            .kind = OptionKind::Scalar,
+                            .value = ValueDefinition{
+                                .type = ValueType::Enumeration,
+                                .allowed_values = {"json", "csv"}
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            .name = "list",
+            .summary = "List results.",
+            .arguments = {{.name = "filter", .required = false}},
+            .options = {
+                {.name = "verbose"},
+                {.name = "output-file", .kind = OptionKind::Scalar, .value = ValueDefinition{}},
+                {
+                    .name = "limit",
+                    .kind = OptionKind::Scalar,
+                    .value = ValueDefinition{.type = ValueType::UnsignedInteger}
+                },
+                {
+                    .name = "offset",
+                    .kind = OptionKind::Scalar,
+                    .value = ValueDefinition{.type = ValueType::Integer}
+                },
+                {
+                    .name = "threshold",
+                    .kind = OptionKind::Scalar,
+                    .value = ValueDefinition{.type = ValueType::Float}
+                },
+                {
+                    .name = "enabled",
+                    .kind = OptionKind::Scalar,
+                    .value = ValueDefinition{.type = ValueType::Boolean}
+                }
+            }
+        }
+    };
+
+    TEST(ScalarOptionParsingTest, LeavesOmittedOptionsAbsent)
+    {
+        const ParseResult expected = ParsedCommand{.command_path = {"list"}};
+        const auto actual = parse(scalar_commands, {"list"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, StoresExplicitFalseAlongsideAFlag)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"list"},
+            .flags = {"verbose"},
+            .scalar_options = {{"enabled", false}}
+        };
+        const auto actual = parse(scalar_commands, {"list", "--enabled", "false", "--verbose"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, AcceptsFlagsAndScalarsInEitherOrderAfterANestedCommand)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"policies", "show"},
+            .positional_arguments = {{"id", std::uint64_t{20}}},
+            .flags = {"verbose"},
+            .scalar_options = {{"format", std::string{"json"}}}
+        };
+        const auto flag_first = parse(
+            scalar_commands, {"policies", "show", "20", "--verbose", "--format", "json"}
+        );
+        const auto scalar_first = parse(
+            scalar_commands, {"policies", "show", "20", "--format", "json", "--verbose"}
+        );
+
+        EXPECT_EQ(expected, flag_first);
+        EXPECT_EQ(expected, scalar_first);
+    }
+
+    TEST(ScalarOptionParsingTest, ConvertsMultipleNumericOptionsByName)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"list"},
+            .positional_arguments = {{"filter", std::string{"active"}}},
+            .scalar_options = {
+                {"offset", std::int64_t{-10}},
+                {"threshold", -0.5},
+                {"limit", std::uint64_t{25}}
+            }
+        };
+        const auto actual = parse(scalar_commands, {
+            "list", "active", "--offset", "-10", "--threshold", "-0.5", "--limit", "0025"
+        });
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, PreservesCommasAndWhitespaceInAString)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"list"},
+            .scalar_options = {{"output-file", std::string{" Reports, 2026.csv "}}}
+        };
+        const auto actual = parse(
+            scalar_commands, {"list", "--output-file", " Reports, 2026.csv "}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, AcceptsAnExplicitEmptyString)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"list"},
+            .scalar_options = {{"output-file", std::string{}}}
+        };
+        const auto actual = parse(scalar_commands, {"list", "--output-file", ""});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, AcceptsAStringBeginningWithASingleHyphen)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"list"},
+            .scalar_options = {{"output-file", std::string{"-report.csv"}}}
+        };
+        const auto actual = parse(scalar_commands, {"list", "--output-file", "-report.csv"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, ReportsAMissingValueAtTheOptionToken)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::MissingOptionValue,
+            .argument_index = 2,
+            .option_name = "limit"
+        };
+        const auto actual = parse(scalar_commands, {"list", "--verbose", "--limit"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, DoesNotConsumeAFlagAsAStringValue)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::MissingOptionValue,
+            .argument_index = 1,
+            .option_name = "output-file"
+        };
+        const auto actual = parse(scalar_commands, {"list", "--output-file", "--verbose"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, ReportsMissingValueBeforeAnUnknownOption)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::MissingOptionValue,
+            .argument_index = 1,
+            .option_name = "limit"
+        };
+        const auto actual = parse(scalar_commands, {"list", "--limit", "--unknown"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, ReportsCaseMismatchedEnumerationAtTheValueToken)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidOptionValue,
+            .argument_index = 5,
+            .option_name = "format",
+            .expected_type = ValueType::Enumeration
+        };
+        const auto actual = parse(
+            scalar_commands, {"policies", "show", "20", "--verbose", "--format", "JSON"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, ReportsTheFirstInvalidValueBeforeALaterMissingValue)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidOptionValue,
+            .argument_index = 2,
+            .option_name = "enabled",
+            .expected_type = ValueType::Boolean
+        };
+        const auto actual = parse(scalar_commands, {"list", "--enabled", "yes", "--limit"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, RejectsRepeatedOptionsEvenWhenValuesMatch)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::DuplicateOption,
+            .argument_index = 4,
+            .option_name = "limit"
+        };
+        const auto actual = parse(
+            scalar_commands, {"list", "--limit", "10", "--verbose", "--limit", "10"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, ReportsDuplicateBeforeCheckingForASecondValue)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::DuplicateOption,
+            .argument_index = 3,
+            .option_name = "enabled"
+        };
+        const auto actual = parse(scalar_commands, {"list", "--enabled", "false", "--enabled"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, ReportsDuplicateBeforeConvertingTheRepeatedValue)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::DuplicateOption,
+            .argument_index = 3,
+            .option_name = "limit"
+        };
+        const auto actual = parse(scalar_commands, {"list", "--limit", "10", "--limit", "bad"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, RejectsEqualsSeparatedValues)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidOptionSyntax,
+            .argument_index = 3
+        };
+        const auto actual = parse(scalar_commands, {"policies", "show", "20", "--format=json"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(ScalarOptionParsingTest, DoesNotResumePositionalParsingAfterAnOptionValue)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::UnexpectedArgument,
+            .argument_index = 3
+        };
+        const auto actual = parse(scalar_commands, {"list", "--limit", "10", "active"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    /// Each input supplies a value token, even when the token is an empty string.
+    class InvalidLimitTest : public ::testing::TestWithParam<std::string>
+    {
+    };
+
+    TEST_P(InvalidLimitTest, ReportsInvalidUnsignedValueAtItsInputIndex)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidOptionValue,
+            .argument_index = 2,
+            .option_name = "limit",
+            .expected_type = ValueType::UnsignedInteger
+        };
+        const auto actual = parse(scalar_commands, {"list", "--limit", GetParam()});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    INSTANTIATE_TEST_SUITE_P(
+        ScalarOptions,
+        InvalidLimitTest,
+        ::testing::Values("", "-1", "10x", "1,2", "18446744073709551616")
     );
 }

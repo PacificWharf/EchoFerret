@@ -1,6 +1,6 @@
 /**
  * @file
- * @brief Resolves command paths and parses positional arguments and flags.
+ * @brief Resolves command paths and parses positional arguments, flags and scalar options.
  */
 #include "parser.hpp"
 
@@ -74,10 +74,60 @@ namespace cli_parser
         }
 
         /**
+         * @brief Converts and stores the single value following a scalar option.
+         * @param[in] option A validated scalar option with a value definition.
+         * @param[in,out] state Points to the option name and advances past its value on success.
+         * @return A duplicate, missing value or conversion error, or std::nullopt on success.
+         */
+        std::optional<ParseError> parse_scalar_option(
+            const OptionDefinition& option,
+            ParseState& state
+        )
+        {
+            // A repeated option is already an error, even if its second value is missing.
+            if (state.result.scalar_options.contains(option.name))
+            {
+                return ParseError{
+                    .code = ParseErrorCode::DuplicateOption,
+                    .argument_index = state.index,
+                    .option_name = option.name
+                };
+            }
+
+            const auto value_index = state.index + 1;
+            if (value_index == state.arguments.size() ||
+                state.arguments[value_index].starts_with("--"))
+            {
+                return ParseError{
+                    .code = ParseErrorCode::MissingOptionValue,
+                    .argument_index = state.index,
+                    .option_name = option.name
+                };
+            }
+
+            // Registry validation guarantees a value definition for every scalar option.
+            const auto& definition = *option.value;
+            auto value = convert_argument_value(definition, state.arguments[value_index]);
+            if (!value)
+            {
+                return ParseError{
+                    .code = ParseErrorCode::InvalidOptionValue,
+                    .argument_index = value_index,
+                    .option_name = option.name,
+                    .expected_type = definition.type
+                };
+            }
+
+            state.result.scalar_options.emplace(option.name, std::move(*value));
+            state.index += 2;
+            return std::nullopt;
+        }
+
+        /**
          * @brief Parses one option after the positional arguments.
          * @param[in] command The selected executable command.
-         * @param[in,out] state Points to an available token and records supplied flags.
-         * @return An error at the current token or std::nullopt after consuming it.
+         * @param[in,out] state Tracks the next input token and stores flags and scalar values.
+         * @return An option or value error, or std::nullopt after consuming the option.
          */
         std::optional<ParseError> parse_option(
             const CommandDefinition& command,
@@ -113,7 +163,12 @@ namespace cli_parser
                 };
             }
 
-            // Scalar and collection options still need their own value handling.
+            if (match->kind == OptionKind::Scalar)
+            {
+                return parse_scalar_option(*match, state);
+            }
+
+            // Collection parsing is still pending.
             if (match->kind != OptionKind::Flag)
             {
                 return ParseError{

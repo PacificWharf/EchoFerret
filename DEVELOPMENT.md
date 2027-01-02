@@ -297,16 +297,16 @@ needs a value definition so the parser knows how to convert it when supplied.
 | `allowed_values` | `std::vector<std::string>` | Empty vector |
 
 `convert_argument_value()` takes a `ValueDefinition` and the input text.
-The caller handles names, presence and ordering. This lets future scalar
-options and individual collection elements reuse the same
-[conversion rules](#argument-types-and-validation) and enumeration checks.
+The caller handles names, presence and ordering. Positional arguments and
+scalar options share the same [conversion rules](#argument-types-and-validation)
+and enumeration checks. Collection elements will reuse them.
 
 #### Option definitions
 
 `CommandDefinition::options` stores a `std::vector<OptionDefinition>` in help
 listing order and defaults to an empty vector. Only executable commands may
 declare options. `validate_commands()` checks [option definitions](#option-definition-validation).
-The parser accepts flags. Scalar and collection option parsing is still planned.
+The parser accepts flags and scalar options. Collection parsing is still planned.
 
 Each command explicitly lists the options it accepts. Reuse definitions
 across commands by including them in each list. There is no inheritance.
@@ -455,8 +455,8 @@ argument views by const vector reference to avoid copying either collection.
 The parser resolves case-sensitive command paths, including groups invoked
 alone, and converts positional arguments for executable commands. An empty
 argument list succeeds with an empty path. After positional arguments, the
-parser accepts flags declared on the selected command. Registered scalar
-and collection options currently produce `UnexpectedArgument`.
+parser accepts flags and scalar options declared on the selected command
+in any order. Registered collection options currently produce `UnexpectedArgument`.
 The CLI still uses its own argument checks. Once integrated, it will interpret
 an empty path as a request for general help.
 
@@ -482,8 +482,8 @@ result directly, including which of the two alternatives it holds.
 | `scalar_options` | `std::map<std::string, ArgumentValue>` | One typed value per supplied scalar option. |
 | `collection_options` | `std::map<std::string, std::vector<ArgumentValue>>` | Typed elements in input order, even for a single element. |
 
-With option support, the planned command
-`echoferret policies show 20 --verbose --format json` would yield these values.
+With the test registry, parsing `policies show 20 --verbose --format json`
+produces the following result.
 
 | Field | Expected data |
 | --- | --- |
@@ -572,8 +572,9 @@ offending argument or option without exposing sensitive values.
 #### Option parsing errors
 
 [`ParseError`](src/cli/parser/parse_error.hpp) defines the following errors.
-The parser reports unknown options, invalid syntax and duplicate flags.
-Value and collection errors are planned. Return only the first error. Count
+The parser reports unknown options, invalid syntax, duplicate flags or
+options, and missing or invalid scalar values. Collection errors are
+planned. Return only the first error. Count
 `argument_index` from zero after the executable name. For a collection,
 `element_index` starts at zero within the value token and counts empty
 elements. Leave unrelated fields empty.
@@ -617,7 +618,7 @@ keeps `no-output` intact and gives the `no-` prefix no special meaning.
 | `--verbose --no-output` | The flag set contains `verbose` and `no-output` |
 | `--no-output --verbose` | The same flag set |
 | `--verbose false` | `UnexpectedArgument` at `false` because flags take no value |
-| `--enabled false` | Planned for scalar options. Store Boolean `false` under `enabled`. |
+| `--enabled false` | The scalar option `enabled` holds Boolean `false`. |
 
 ### Positional arguments
 
