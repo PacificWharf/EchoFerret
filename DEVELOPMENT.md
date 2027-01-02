@@ -297,16 +297,15 @@ needs a value definition so the parser knows how to convert it when supplied.
 | `allowed_values` | `std::vector<std::string>` | Empty vector |
 
 `convert_argument_value()` takes a `ValueDefinition` and the input text.
-The caller handles names, presence and ordering. Positional arguments and
-scalar options share the same [conversion rules](#argument-types-and-validation)
-and enumeration checks. Collection elements will reuse them.
+The caller handles names, presence and ordering. Positional arguments,
+scalar options and collection elements share the same
+[conversion rules](#argument-types-and-validation) and enumeration checks.
 
 #### Option definitions
 
 `CommandDefinition::options` stores a `std::vector<OptionDefinition>` in help
 listing order and defaults to an empty vector. Only executable commands may
 declare options. `validate_commands()` checks [option definitions](#option-definition-validation).
-The parser accepts flags and scalar options. Collection parsing is still planned.
 
 Each command explicitly lists the options it accepts. Reuse definitions
 across commands by including them in each list. There is no inheritance.
@@ -455,8 +454,8 @@ argument views by const vector reference to avoid copying either collection.
 The parser resolves case-sensitive command paths, including groups invoked
 alone, and converts positional arguments for executable commands. An empty
 argument list succeeds with an empty path. After positional arguments, the
-parser accepts flags and scalar options declared on the selected command
-in any order. Registered collection options currently produce `UnexpectedArgument`.
+parser accepts flags, scalar options and collection options declared on
+the selected command in any order.
 The CLI still uses its own argument checks. Once integrated, it will interpret
 an empty path as a request for general help.
 
@@ -572,10 +571,8 @@ offending argument or option without exposing sensitive values.
 #### Option parsing errors
 
 [`ParseError`](src/cli/parser/parse_error.hpp) defines the following errors.
-The parser reports unknown options, invalid syntax, duplicate flags or
-options, and missing or invalid scalar values. Collection errors are
-planned. Return only the first error. Count
-`argument_index` from zero after the executable name. For a collection,
+The parser reports only the first error. Count `argument_index` from zero
+after the executable name. For a collection,
 `element_index` starts at zero within the value token and counts empty
 elements. Leave unrelated fields empty.
 
@@ -699,6 +696,11 @@ commas in scalar strings such as `--output-file "Reports, 2026.csv"`. Restrict
 collections to the [supported element types](#option-definition-validation)
 so commas always separate elements. Collections of arbitrary strings and
 paths remain deferred.
+
+[`convert_collection_value()`](src/cli/parser/collection_conversion.hpp) processes
+elements from left to right using `convert_argument_value()`. It returns the
+complete vector or the first error code and element index. The parser adds
+the option name, value token index and, for conversion failures, expected type.
 
 1. Accept one element or a comma-separated list in a single argument. Quote the
    whole value in the shell if it contains spaces, as in `--severity "moderate, severe"`.

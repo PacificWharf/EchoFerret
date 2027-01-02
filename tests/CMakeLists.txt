@@ -7,6 +7,7 @@ add_executable(echoferret_tests
     cli/parser/parser.unit.test.cpp
     cli/parser/command_validation.unit.test.cpp
     cli/parser/argument_conversion.unit.test.cpp
+    cli/parser/collection_conversion.unit.test.cpp
 )
 set_target_properties(echoferret_tests PROPERTIES
     CXX_EXTENSIONS OFF

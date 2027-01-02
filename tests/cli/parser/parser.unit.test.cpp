@@ -1,8 +1,10 @@
 #include "parser.hpp"
 
 #include <gtest/gtest.h>
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -1089,4 +1091,366 @@ namespace
         InvalidLimitTest,
         ::testing::Values("", "-1", "10x", "1,2", "18446744073709551616")
     );
+
+    /// Test-only command covering the five supported collection element types.
+    const std::vector<CommandDefinition> collection_commands{
+        {
+            .name = "findings",
+            .summary = "Manage findings.",
+            .subcommands = {
+                {
+                    .name = "list",
+                    .summary = "List findings.",
+                    .arguments = {{.name = "scope", .required = false}},
+                    .options = {
+                        {.name = "verbose"},
+                        {
+                            .name = "output-file",
+                            .kind = OptionKind::Scalar,
+                            .value = ValueDefinition{}
+                        },
+                        {
+                            .name = "severity",
+                            .kind = OptionKind::Collection,
+                            .value = ValueDefinition{
+                                .type = ValueType::Enumeration,
+                                .allowed_values = {"low", "moderate", "severe", "very high"}
+                            }
+                        },
+                        {
+                            .name = "ids",
+                            .kind = OptionKind::Collection,
+                            .value = ValueDefinition{.type = ValueType::UnsignedInteger}
+                        },
+                        {
+                            .name = "offsets",
+                            .kind = OptionKind::Collection,
+                            .value = ValueDefinition{.type = ValueType::Integer}
+                        },
+                        {
+                            .name = "thresholds",
+                            .kind = OptionKind::Collection,
+                            .value = ValueDefinition{.type = ValueType::Float}
+                        },
+                        {
+                            .name = "enabled",
+                            .kind = OptionKind::Collection,
+                            .value = ValueDefinition{.type = ValueType::Boolean}
+                        }
+                    }
+                }
+            }
+        }
+    };
+
+    TEST(CollectionOptionParsingTest, LeavesOmittedCollectionsAbsent)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"findings", "list"},
+            .flags = {"verbose"}
+        };
+        const auto actual = parse(collection_commands, {"findings", "list", "--verbose"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, StoresASingleElementAsACollection)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"findings", "list"},
+            .collection_options = {{"severity", {std::string{"moderate"}}}}
+        };
+        const auto actual = parse(
+            collection_commands, {"findings", "list", "--severity", "moderate"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, TrimsAsciiWhitespaceAndPreservesOrderAndInternalSpaces)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"findings", "list"},
+            .collection_options = {
+                {"severity", {std::string{"severe"}, std::string{"very high"}, std::string{"low"}}}
+            }
+        };
+        // All six ASCII whitespace characters occur at element boundaries.
+        const auto actual = parse(collection_commands, {
+            "findings", "list", "--severity", "\tsevere ,\nvery high\r,\f low\v"
+        });
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, CombinesCollectionsWithPositionalsFlagsAndScalars)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"findings", "list"},
+            .positional_arguments = {{"scope", std::string{"active"}}},
+            .flags = {"verbose"},
+            .scalar_options = {{"output-file", std::string{"Reports, 2026.csv"}}},
+            .collection_options = {
+                {"ids", {std::uint64_t{42}, std::uint64_t{7}}},
+                {"severity", {std::string{"moderate"}, std::string{"severe"}}}
+            }
+        };
+        const auto actual = parse(collection_commands, {
+            "findings", "list", "active", "--ids", "0042, 7", "--verbose",
+            "--output-file", "Reports, 2026.csv", "--severity", "moderate,severe"
+        });
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, ConvertsSignedIntegersAndFloatsIndependently)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"findings", "list"},
+            .collection_options = {
+                {"offsets", {std::int64_t{-10}, std::int64_t{0}, std::int64_t{2}}},
+                {"thresholds", {-0.5, 2.0, 1000.0}}
+            }
+        };
+        const auto actual = parse(collection_commands, {
+            "findings", "list", "--offsets", "-10, 0,2", "--thresholds", "-0.5,2,1e3"
+        });
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, PreservesBooleanFalseAndTrueInInputOrder)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"findings", "list"},
+            .collection_options = {{"enabled", {false, true}}}
+        };
+        const auto actual = parse(
+            collection_commands, {"findings", "list", "--enabled", "false, true"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, ReportsMissingValueAtEndOfInput)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::MissingOptionValue,
+            .argument_index = 2,
+            .option_name = "severity"
+        };
+        const auto actual = parse(collection_commands, {"findings", "list", "--severity"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, ReportsMissingValueBeforeAnotherOption)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::MissingOptionValue,
+            .argument_index = 2,
+            .option_name = "ids"
+        };
+        const auto actual = parse(collection_commands, {"findings", "list", "--ids", "--verbose"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, RejectsRepeatedOptionsEvenWithDistinctElements)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::DuplicateOption,
+            .argument_index = 4,
+            .option_name = "severity"
+        };
+        const auto actual = parse(collection_commands, {
+            "findings", "list", "--severity", "moderate", "--severity", "severe"
+        });
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, ReportsRepeatedOptionBeforeCheckingForItsValue)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::DuplicateOption,
+            .argument_index = 5,
+            .option_name = "ids"
+        };
+        const auto actual = parse(
+            collection_commands, {"findings", "list", "--ids", "1,2", "--verbose", "--ids"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, ConsumesOnlyOneValueToken)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::UnexpectedArgument,
+            .argument_index = 4
+        };
+        const auto actual = parse(
+            collection_commands, {"findings", "list", "--severity", "low,moderate", "severe"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    /// A supplied value token and the zero-based position of its first empty element.
+    using EmptyElementCase = std::pair<std::string, std::size_t>;
+
+    class EmptyCollectionElementTest : public ::testing::TestWithParam<EmptyElementCase>
+    {
+    };
+
+    TEST_P(EmptyCollectionElementTest, ReportsEmptyElementAfterTrimming)
+    {
+        const auto& [input, index] = GetParam();
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::EmptyCollectionElement,
+            .argument_index = 3,
+            .option_name = "severity",
+            .element_index = index
+        };
+        const auto actual = parse(collection_commands, {"findings", "list", "--severity", input});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    INSTANTIATE_TEST_SUITE_P(
+        CollectionOptions,
+        EmptyCollectionElementTest,
+        ::testing::Values(
+            EmptyElementCase{"", 0},
+            EmptyElementCase{" \t ", 0},
+            EmptyElementCase{",low", 0},
+            EmptyElementCase{"low,,severe", 1},
+            EmptyElementCase{"moderate, ,severe", 1},
+            EmptyElementCase{"low,moderate,", 2}
+        )
+    );
+
+    TEST(CollectionOptionParsingTest, ReportsCaseMismatchedChoiceBeforeALaterEmptyElement)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidOptionValue,
+            .argument_index = 4,
+            .option_name = "severity",
+            .expected_type = ValueType::Enumeration,
+            .element_index = 1
+        };
+        const auto actual = parse(
+            collection_commands, {"findings", "list", "--verbose", "--severity", "low,Severe,"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, ReportsInvalidUnsignedElementAfterAnotherCollection)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidOptionValue,
+            .argument_index = 5,
+            .option_name = "ids",
+            .expected_type = ValueType::UnsignedInteger,
+            .element_index = 2
+        };
+        const auto actual = parse(
+            collection_commands, {"findings", "list", "--severity", "low", "--ids", "7,42,-1"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, RejectsPartiallyConvertedIntegerElements)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidOptionValue,
+            .argument_index = 3,
+            .option_name = "offsets",
+            .expected_type = ValueType::Integer,
+            .element_index = 0
+        };
+        const auto actual = parse(collection_commands, {"findings", "list", "--offsets", "2x,3"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, RejectsNonFiniteFloatElements)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidOptionValue,
+            .argument_index = 3,
+            .option_name = "thresholds",
+            .expected_type = ValueType::Float,
+            .element_index = 1
+        };
+        const auto actual = parse(
+            collection_commands, {"findings", "list", "--thresholds", "0.5,NaN"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, RejectsInvalidBooleanElements)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidOptionValue,
+            .argument_index = 3,
+            .option_name = "enabled",
+            .expected_type = ValueType::Boolean,
+            .element_index = 1
+        };
+        const auto actual = parse(
+            collection_commands, {"findings", "list", "--enabled", "true,False"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, ReportsNonAdjacentDuplicatesAfterTrimming)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::DuplicateCollectionElement,
+            .argument_index = 3,
+            .option_name = "severity",
+            .element_index = 2
+        };
+        const auto actual = parse(
+            collection_commands, {"findings", "list", "--severity", "moderate,severe, moderate "}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, ReportsEquivalentIntegersBeforeALaterInvalidElement)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::DuplicateCollectionElement,
+            .argument_index = 3,
+            .option_name = "ids",
+            .element_index = 1
+        };
+        const auto actual = parse(
+            collection_commands, {"findings", "list", "--ids", "42,0042,bad"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(CollectionOptionParsingTest, RejectsEquivalentFloatSpellingsAfterConversion)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::DuplicateCollectionElement,
+            .argument_index = 3,
+            .option_name = "thresholds",
+            .element_index = 1
+        };
+        const auto actual = parse(
+            collection_commands, {"findings", "list", "--thresholds", "1.0,1e0"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
 }

@@ -1,10 +1,11 @@
 /**
  * @file
- * @brief Resolves command paths and parses positional arguments, flags and scalar options.
+ * @brief Resolves command paths and parses positional arguments and options.
  */
 #include "parser.hpp"
 
 #include "argument_conversion.hpp"
+#include "collection_conversion.hpp"
 #include "name_validation.hpp"
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <variant>
 
 namespace cli_parser
 {
@@ -74,18 +76,21 @@ namespace cli_parser
         }
 
         /**
-         * @brief Converts and stores the single value following a scalar option.
-         * @param[in] option A validated scalar option with a value definition.
-         * @param[in,out] state Points to the option name and advances past its value on success.
-         * @return A duplicate, missing value or conversion error, or std::nullopt on success.
+         * @brief Checks for a repeated option or a missing value before conversion.
+         * @param[in] option A validated scalar or collection option.
+         * @param[in] state Points to the option name.
+         * @return The first option error or std::nullopt if the value is ready to convert.
          */
-        std::optional<ParseError> parse_scalar_option(
+        std::optional<ParseError> check_option_value(
             const OptionDefinition& option,
-            ParseState& state
+            const ParseState& state
         )
         {
             // A repeated option is already an error, even if its second value is missing.
-            if (state.result.scalar_options.contains(option.name))
+            const bool repeated = option.kind == OptionKind::Scalar
+                ? state.result.scalar_options.contains(option.name)
+                : state.result.collection_options.contains(option.name);
+            if (repeated)
             {
                 return ParseError{
                     .code = ParseErrorCode::DuplicateOption,
@@ -105,7 +110,21 @@ namespace cli_parser
                 };
             }
 
-            // Registry validation guarantees a value definition for every scalar option.
+            return std::nullopt;
+        }
+
+        /**
+         * @brief Converts and stores the single value following a scalar option.
+         * @param[in] option A validated scalar option with a supplied value token.
+         * @param[in,out] state Points to the option name and advances past its value on success.
+         * @return A conversion error or std::nullopt on success.
+         */
+        std::optional<ParseError> parse_scalar_option(
+            const OptionDefinition& option,
+            ParseState& state
+        )
+        {
+            const auto value_index = state.index + 1;
             const auto& definition = *option.value;
             auto value = convert_argument_value(definition, state.arguments[value_index]);
             if (!value)
@@ -124,9 +143,44 @@ namespace cli_parser
         }
 
         /**
+         * @brief Converts a comma-separated token and stores the complete collection.
+         * @param[in] option A validated collection option with a supplied value token.
+         * @param[in,out] state Points to the option name and advances past its value on success.
+         * @return The first element error or std::nullopt on success.
+         */
+        std::optional<ParseError> parse_collection_option(
+            const OptionDefinition& option,
+            ParseState& state
+        )
+        {
+            const auto value_index = state.index + 1;
+            const auto& definition = *option.value;
+            auto result = convert_collection_value(definition, state.arguments[value_index]);
+            if (const auto* failure = std::get_if<CollectionConversionError>(&result))
+            {
+                ParseError error{
+                    .code = failure->code,
+                    .argument_index = value_index,
+                    .option_name = option.name,
+                    .element_index = failure->element_index
+                };
+                if (failure->code == ParseErrorCode::InvalidOptionValue)
+                {
+                    error.expected_type = definition.type;
+                }
+                return error;
+            }
+
+            auto& values = std::get<std::vector<ArgumentValue>>(result);
+            state.result.collection_options.emplace(option.name, std::move(values));
+            state.index += 2;
+            return std::nullopt;
+        }
+
+        /**
          * @brief Parses one option after the positional arguments.
          * @param[in] command The selected executable command.
-         * @param[in,out] state Tracks the next input token and stores flags and scalar values.
+         * @param[in,out] state Tracks the next input token and stores the parsed option.
          * @return An option or value error, or std::nullopt after consuming the option.
          */
         std::optional<ParseError> parse_option(
@@ -163,18 +217,18 @@ namespace cli_parser
                 };
             }
 
-            if (match->kind == OptionKind::Scalar)
-            {
-                return parse_scalar_option(*match, state);
-            }
-
-            // Collection parsing is still pending.
             if (match->kind != OptionKind::Flag)
             {
-                return ParseError{
-                    .code = ParseErrorCode::UnexpectedArgument,
-                    .argument_index = state.index
-                };
+                if (auto error = check_option_value(*match, state))
+                {
+                    return error;
+                }
+
+                if (match->kind == OptionKind::Collection)
+                {
+                    return parse_collection_option(*match, state);
+                }
+                return parse_scalar_option(*match, state);
             }
 
             // insert().second is false when the set already contains this flag.

@@ -13,7 +13,7 @@
 namespace cli_parser
 {
     /**
-     * @brief Resolves a command path and parses positional arguments, flags and scalar options.
+     * @brief Resolves a command path and parses positional arguments and options.
      *
      * @param[in] commands Validated command hierarchy in declaration order.
      * @param[in] arguments Arguments after the executable name, in order.
