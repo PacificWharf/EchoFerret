@@ -4,8 +4,8 @@
  */
 #pragma once
 
-#include "argument_definition.hpp"
 #include "argument_value.hpp"
+#include "value_definition.hpp"
 
 #include <optional>
 #include <string_view>
@@ -22,7 +22,7 @@ namespace cli_parser
      * @note The input must remain valid throughout the call. The result owns its data.
      */
     [[nodiscard]] std::optional<ArgumentValue> convert_argument_value(
-        const ArgumentDefinition& definition,
+        const ValueDefinition& definition,
         std::string_view input
     );
 }

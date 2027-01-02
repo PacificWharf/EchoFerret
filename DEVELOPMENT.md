@@ -286,24 +286,20 @@ test fixtures with no handlers.
 #### Shared value definitions
 
 [`value_definition.hpp`](src/cli/parser/value_definition.hpp) defines
-`ValueType` and `ValueDefinition`. The parser still stores `type` and
-`allowed_values` directly on
-[`ArgumentDefinition`](src/cli/parser/argument_definition.hpp) until it
-adopts the shared `ValueDefinition`.
+`ValueType` and `ValueDefinition`. Each
+[`ArgumentDefinition`](src/cli/parser/argument_definition.hpp) stores a
+`ValueDefinition` in its `value` field. Even an optional positional argument
+needs a value definition so the parser knows how to convert it when supplied.
 
 | `ValueDefinition` field | Type | Default |
 | --- | --- | --- |
 | `type` | `ValueType` | `ValueType::String` |
 | `allowed_values` | `std::vector<std::string>` | Empty vector |
 
-Use composition so positional arguments, scalar options and individual
-collection elements share the same [conversion rules](#argument-types-and-validation)
-and enumeration checks. Pass the shared definition and input text to
-`convert_argument_value()`. The caller handles names, presence and ordering.
-
-Keep `name` and `required` on `ArgumentDefinition`, add a help `summary` and
-store a `ValueDefinition` in `value`. Even an optional positional argument
-has a value definition so the parser knows how to convert it when supplied.
+`convert_argument_value()` takes a `ValueDefinition` and the input text.
+The caller handles names, presence and ordering. This lets future scalar
+options and individual collection elements reuse the same
+[conversion rules](#argument-types-and-validation) and enumeration checks.
 
 #### Option definitions
 
@@ -548,14 +544,15 @@ keeps `no-output` intact and gives the `no-` prefix no special meaning.
 order as a `std::vector<ArgumentDefinition>`. It defaults to an empty vector,
 so commands such as `version` can omit it. Each
 [`ArgumentDefinition`](src/cli/parser/argument_definition.hpp) needs a name.
-Declaring `{.name = "path"}` uses these current defaults. The planned
-[shared value definitions](#shared-value-definitions) preserve them.
+Declaring `{.name = "path"}` uses the following defaults, including those
+from the [shared value definition](#shared-value-definitions).
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `type` | `ValueType::String` | Preserve the supplied text. |
+| `summary` | Empty string | Short description for help listings. |
 | `required` | `true` | Set to `false` for an optional argument. |
-| `allowed_values` | Empty vector | For an enumeration, supply accepted spellings in help listing order. |
+| `value.type` | `ValueType::String` | Preserve the supplied text. |
+| `value.allowed_values` | Empty vector | For an enumeration, supply accepted spellings in help listing order. |
 
 Validate definitions with `validate_commands()` before parsing user input.
 Only executable commands may declare positional arguments. There is no

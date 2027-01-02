@@ -171,7 +171,13 @@ namespace
                 {
                     .name = "show",
                     .summary = "Show a policy.",
-                    .arguments = {{.name = "id", .type = ValueType::UnsignedInteger}}
+                    .arguments = {
+                        {
+                            .name = "id",
+                            .summary = "Policy identifier.",
+                            .value = {.type = ValueType::UnsignedInteger}
+                        }
+                    }
                 },
                 {
                     .name = "exclusions",
@@ -181,7 +187,7 @@ namespace
                             .name = "add",
                             .summary = "Exclude a path from a policy.",
                             .arguments = {
-                                {.name = "id", .type = ValueType::UnsignedInteger},
+                                {.name = "id", .value = {.type = ValueType::UnsignedInteger}},
                                 {.name = "path"}
                             }
                         }
@@ -198,8 +204,16 @@ namespace
             .name = "list",
             .summary = "List a page of results.",
             .arguments = {
-                {.name = "offset", .type = ValueType::UnsignedInteger, .required = false},
-                {.name = "limit", .type = ValueType::UnsignedInteger, .required = false}
+                {
+                    .name = "offset",
+                    .required = false,
+                    .value = {.type = ValueType::UnsignedInteger}
+                },
+                {
+                    .name = "limit",
+                    .required = false,
+                    .value = {.type = ValueType::UnsignedInteger}
+                }
             }
         },
         {
@@ -209,19 +223,22 @@ namespace
                 {.name = "path"},
                 {
                     .name = "format",
-                    .type = ValueType::Enumeration,
                     .required = false,
-                    .allowed_values = {"json", "csv"}
+                    .value = {.type = ValueType::Enumeration, .allowed_values = {"json", "csv"}}
                 },
-                {.name = "include-details", .type = ValueType::Boolean, .required = false}
+                {
+                    .name = "include-details",
+                    .required = false,
+                    .value = {.type = ValueType::Boolean}
+                }
             }
         },
         {
             .name = "adjust",
             .summary = "Adjust a reading.",
             .arguments = {
-                {.name = "offset", .type = ValueType::Integer},
-                {.name = "scale", .type = ValueType::Float}
+                {.name = "offset", .value = {.type = ValueType::Integer}},
+                {.name = "scale", .value = {.type = ValueType::Float}}
             }
         }
     };

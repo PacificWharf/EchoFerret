@@ -265,7 +265,7 @@ namespace
                 .name = "show",
                 .summary = "",
                 .arguments = {
-                    {.name = "id", .type = ValueType::UnsignedInteger},
+                    {.name = "id", .value = {.type = ValueType::UnsignedInteger}},
                     {.name = "field", .required = false},
                     {.name = "format", .required = false}
                 }
@@ -345,13 +345,14 @@ namespace
             .arguments = {
                 {
                     .name = "from",
-                    .type = ValueType::Enumeration,
-                    .allowed_values = {"JSON", "json", " json ", " ", "read/write"}
+                    .value = {
+                        .type = ValueType::Enumeration,
+                        .allowed_values = {"JSON", "json", " json ", " ", "read/write"}
+                    }
                 },
                 {
                     .name = "to",
-                    .type = ValueType::Enumeration,
-                    .allowed_values = {"json"}
+                    .value = {.type = ValueType::Enumeration, .allowed_values = {"json"}}
                 }
             }
         };
@@ -365,8 +366,8 @@ namespace
             .name = "export",
             .summary = "",
             .arguments = {
-                {.name = "format", .type = ValueType::Enumeration},
-                {.name = "path", .allowed_values = {"", ""}}
+                {.name = "format", .value = {.type = ValueType::Enumeration}},
+                {.name = "path", .value = {.allowed_values = {"", ""}}}
             }
         };
         const DefinitionValidationResult expected{
@@ -396,8 +397,10 @@ namespace
                 {.name = "path"},
                 {
                     .name = "format",
-                    .type = ValueType::Enumeration,
-                    .allowed_values = {"", "json", "json", "", "json"}
+                    .value = {
+                        .type = ValueType::Enumeration,
+                        .allowed_values = {"", "json", "json", "", "json"}
+                    }
                 }
             }
         };
@@ -450,7 +453,7 @@ namespace
             .arguments = {
                 {.name = "id"},
                 {.name = "Id", .required = false},
-                {.name = "Id", .type = ValueType::Enumeration}
+                {.name = "Id", .value = {.type = ValueType::Enumeration}}
             }
         };
         const DefinitionValidationResult expected{

@@ -9,9 +9,9 @@
 
 namespace
 {
-    using cli_parser::ArgumentDefinition;
     using cli_parser::ArgumentValue;
     using cli_parser::convert_argument_value;
+    using cli_parser::ValueDefinition;
     using cli_parser::ValueType;
 
     /// Supplies one input whose original text must survive string conversion.
@@ -21,7 +21,7 @@ namespace
 
     TEST_P(StringConversionTest, PreservesExactText)
     {
-        const ArgumentDefinition definition{.name = "value", .type = ValueType::String};
+        const ValueDefinition definition{.type = ValueType::String};
         const auto& input = GetParam();
         const std::optional<ArgumentValue> expected{input};
 
@@ -48,7 +48,7 @@ namespace
 
     TEST(StringConversionTest, CopiesOnlyTheSuppliedView)
     {
-        const ArgumentDefinition definition{.name = "value", .type = ValueType::String};
+        const ValueDefinition definition{.type = ValueType::String};
         std::string text = "hello world";
 
         // The view ends after "hello". Reading input.data() until the null
@@ -67,7 +67,7 @@ namespace
 
     TEST(BooleanConversionTest, ConvertsLowercaseTrue)
     {
-        const ArgumentDefinition definition{.name = "value", .type = ValueType::Boolean};
+        const ValueDefinition definition{.type = ValueType::Boolean};
         const std::optional<ArgumentValue> expected{true};
 
         const auto actual = convert_argument_value(definition, "true");
@@ -77,7 +77,7 @@ namespace
 
     TEST(BooleanConversionTest, ConvertsLowercaseFalse)
     {
-        const ArgumentDefinition definition{.name = "value", .type = ValueType::Boolean};
+        const ValueDefinition definition{.type = ValueType::Boolean};
         const std::optional<ArgumentValue> expected{false};
 
         const auto actual = convert_argument_value(definition, "false");
@@ -92,7 +92,7 @@ namespace
 
     TEST_P(InvalidBooleanConversionTest, RejectsInput)
     {
-        const ArgumentDefinition definition{.name = "value", .type = ValueType::Boolean};
+        const ValueDefinition definition{.type = ValueType::Boolean};
 
         const auto actual = convert_argument_value(definition, GetParam());
 
@@ -119,8 +119,7 @@ namespace
     );
 
     /// Shared choices for testing exact enumeration matches.
-    const ArgumentDefinition enumeration_definition{
-        .name = "value",
+    const ValueDefinition enumeration_definition{
         .type = ValueType::Enumeration,
         .allowed_values = {"json", "JSON", " text ", "read/write", "a,b", "0042", "false"}
     };
@@ -176,7 +175,7 @@ namespace
     );
 
     /// Shared definition for signed 64-bit decimal conversion.
-    const ArgumentDefinition integer_definition{.name = "value", .type = ValueType::Integer};
+    const ValueDefinition integer_definition{.type = ValueType::Integer};
 
     TEST(IntegerConversionTest, ConvertsPositiveInteger)
     {
@@ -286,8 +285,7 @@ namespace
     );
 
     /// Shared definition for unsigned 64-bit decimal conversion.
-    const ArgumentDefinition unsigned_integer_definition{
-        .name = "value",
+    const ValueDefinition unsigned_integer_definition{
         .type = ValueType::UnsignedInteger
     };
 
@@ -388,7 +386,7 @@ namespace
     );
 
     /// Float arguments use double-precision storage, even for whole numbers.
-    const ArgumentDefinition float_definition{.name = "value", .type = ValueType::Float};
+    const ValueDefinition float_definition{.type = ValueType::Float};
 
     TEST(FloatConversionTest, ConvertsWholeNumberToDouble)
     {

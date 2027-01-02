@@ -63,7 +63,7 @@ namespace cli_parser
     }
 
     std::optional<ArgumentValue> convert_argument_value(
-        const ArgumentDefinition& definition,
+        const ValueDefinition& definition,
         std::string_view input
     )
     {

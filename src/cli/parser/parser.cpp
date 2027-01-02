@@ -53,14 +53,14 @@ namespace cli_parser
                     break;
                 }
 
-                auto value = convert_argument_value(definition, state.arguments[state.index]);
+                auto value = convert_argument_value(definition.value, state.arguments[state.index]);
                 if (!value)
                 {
                     return ParseError{
                         .code = ParseErrorCode::InvalidArgumentValue,
                         .argument_index = state.index,
                         .argument_name = definition.name,
-                        .expected_type = definition.type
+                        .expected_type = definition.value.type
                     };
                 }
 

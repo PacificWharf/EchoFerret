@@ -59,19 +59,19 @@ namespace cli_parser
 
         /**
          * @brief Checks the allowed values declared for one positional argument.
-         * @param[in] argument The argument definition to check.
+         * @param[in] definition The declared type and allowed values.
          * @param[in] argument_index Zero-based position in the command's arguments.
          * @param[in,out] state Records errors at the current command path.
          */
         void validate_allowed_values(
-            const ArgumentDefinition& argument,
+            const ValueDefinition& definition,
             std::size_t argument_index,
             ValidationState& state
         )
         {
-            const auto& values = argument.allowed_values;
+            const auto& values = definition.allowed_values;
 
-            if (argument.type != ValueType::Enumeration)
+            if (definition.type != ValueType::Enumeration)
             {
                 if (!values.empty())
                 {
@@ -140,7 +140,7 @@ namespace cli_parser
                     state.add_error(DefinitionErrorCode::RequiredArgumentAfterOptional, i);
                 }
 
-                validate_allowed_values(argument, i, state);
+                validate_allowed_values(argument.value, i, state);
             }
         }
 
