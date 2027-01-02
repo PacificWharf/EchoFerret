@@ -67,12 +67,12 @@ namespace cli_parser
         std::string_view input
     )
     {
-        if (definition.type == ArgumentType::String)
+        if (definition.type == ValueType::String)
         {
             return std::string{input};
         }
 
-        if (definition.type == ArgumentType::Boolean)
+        if (definition.type == ValueType::Boolean)
         {
             if (input == "true")
             {
@@ -87,7 +87,7 @@ namespace cli_parser
             return std::nullopt;
         }
 
-        if (definition.type == ArgumentType::Enumeration)
+        if (definition.type == ValueType::Enumeration)
         {
             const auto& values = definition.allowed_values;
             if (std::ranges::find(values, input) == values.end())
@@ -98,17 +98,17 @@ namespace cli_parser
             return std::string{input};
         }
 
-        if (definition.type == ArgumentType::Integer)
+        if (definition.type == ValueType::Integer)
         {
             return convert_number<std::int64_t>(input);
         }
 
-        if (definition.type == ArgumentType::UnsignedInteger)
+        if (definition.type == ValueType::UnsignedInteger)
         {
             return convert_number<std::uint64_t>(input);
         }
 
-        if (definition.type == ArgumentType::Float)
+        if (definition.type == ValueType::Float)
         {
             return convert_number<double>(input);
         }

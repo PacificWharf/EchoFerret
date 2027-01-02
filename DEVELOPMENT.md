@@ -285,10 +285,11 @@ test fixtures with no handlers.
 
 #### Shared value definitions
 
-The current parser stores `type` and `allowed_values` directly on
-[`ArgumentDefinition`](src/cli/parser/argument_definition.hpp). The planned
-refactor moves both fields into `ValueDefinition` and renames `ArgumentType`
-to `ValueType`. Define both shared types in `value_definition.hpp`.
+[`value_definition.hpp`](src/cli/parser/value_definition.hpp) defines
+`ValueType` and `ValueDefinition`. The parser still stores `type` and
+`allowed_values` directly on
+[`ArgumentDefinition`](src/cli/parser/argument_definition.hpp) until it
+adopts the shared `ValueDefinition`.
 
 | `ValueDefinition` field | Type | Default |
 | --- | --- | --- |
@@ -552,7 +553,7 @@ Declaring `{.name = "path"}` uses these current defaults. The planned
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `type` | `ArgumentType::String` | Preserve the supplied text. |
+| `type` | `ValueType::String` | Preserve the supplied text. |
 | `required` | `true` | Set to `false` for an optional argument. |
 | `allowed_values` | Empty vector | For an enumeration, supply accepted spellings in help listing order. |
 
@@ -591,7 +592,7 @@ Use the same scalar types for positional arguments and options that take
 values. `ArgumentValue` is a `std::variant` with the five storage types
 below. `String` and `Enumeration` both store a `std::string`.
 
-| Current `ArgumentType` / planned `ValueType` | C++ storage | Accepted input |
+| `ValueType` | C++ storage | Accepted input |
 | --- | --- | --- |
 | `String` | `std::string` | Preserve the supplied text, including case, whitespace, punctuation and commas. |
 | `Integer` | `std::int64_t` | Signed decimal integers such as `-42`, `0` and `42`. |

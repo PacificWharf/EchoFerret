@@ -71,7 +71,7 @@ namespace cli_parser
         {
             const auto& values = argument.allowed_values;
 
-            if (argument.type != ArgumentType::Enumeration)
+            if (argument.type != ValueType::Enumeration)
             {
                 if (!values.empty())
                 {

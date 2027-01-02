@@ -6,11 +6,11 @@
 
 namespace
 {
-    using cli_parser::ArgumentType;
     using cli_parser::CommandDefinition;
     using cli_parser::DefinitionErrorCode;
     using cli_parser::DefinitionValidationResult;
     using cli_parser::validate_commands;
+    using cli_parser::ValueType;
 
     /// Supplies one valid name for command and argument tests.
     class ValidCommandNameTest : public ::testing::TestWithParam<std::string>
@@ -265,7 +265,7 @@ namespace
                 .name = "show",
                 .summary = "",
                 .arguments = {
-                    {.name = "id", .type = ArgumentType::UnsignedInteger},
+                    {.name = "id", .type = ValueType::UnsignedInteger},
                     {.name = "field", .required = false},
                     {.name = "format", .required = false}
                 }
@@ -345,12 +345,12 @@ namespace
             .arguments = {
                 {
                     .name = "from",
-                    .type = ArgumentType::Enumeration,
+                    .type = ValueType::Enumeration,
                     .allowed_values = {"JSON", "json", " json ", " ", "read/write"}
                 },
                 {
                     .name = "to",
-                    .type = ArgumentType::Enumeration,
+                    .type = ValueType::Enumeration,
                     .allowed_values = {"json"}
                 }
             }
@@ -365,7 +365,7 @@ namespace
             .name = "export",
             .summary = "",
             .arguments = {
-                {.name = "format", .type = ArgumentType::Enumeration},
+                {.name = "format", .type = ValueType::Enumeration},
                 {.name = "path", .allowed_values = {"", ""}}
             }
         };
@@ -396,7 +396,7 @@ namespace
                 {.name = "path"},
                 {
                     .name = "format",
-                    .type = ArgumentType::Enumeration,
+                    .type = ValueType::Enumeration,
                     .allowed_values = {"", "json", "json", "", "json"}
                 }
             }
@@ -450,7 +450,7 @@ namespace
             .arguments = {
                 {.name = "id"},
                 {.name = "Id", .required = false},
-                {.name = "Id", .type = ArgumentType::Enumeration}
+                {.name = "Id", .type = ValueType::Enumeration}
             }
         };
         const DefinitionValidationResult expected{

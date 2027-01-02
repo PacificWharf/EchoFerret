@@ -7,13 +7,13 @@
 
 namespace
 {
-    using cli_parser::ArgumentType;
     using cli_parser::CommandDefinition;
     using cli_parser::parse;
     using cli_parser::ParseError;
     using cli_parser::ParseErrorCode;
     using cli_parser::ParseResult;
     using cli_parser::ParsedCommand;
+    using cli_parser::ValueType;
 
     /// Test-only command hierarchy shared by the command recognition tests.
     const std::vector<CommandDefinition> commands{
@@ -171,7 +171,7 @@ namespace
                 {
                     .name = "show",
                     .summary = "Show a policy.",
-                    .arguments = {{.name = "id", .type = ArgumentType::UnsignedInteger}}
+                    .arguments = {{.name = "id", .type = ValueType::UnsignedInteger}}
                 },
                 {
                     .name = "exclusions",
@@ -181,7 +181,7 @@ namespace
                             .name = "add",
                             .summary = "Exclude a path from a policy.",
                             .arguments = {
-                                {.name = "id", .type = ArgumentType::UnsignedInteger},
+                                {.name = "id", .type = ValueType::UnsignedInteger},
                                 {.name = "path"}
                             }
                         }
@@ -198,8 +198,8 @@ namespace
             .name = "list",
             .summary = "List a page of results.",
             .arguments = {
-                {.name = "offset", .type = ArgumentType::UnsignedInteger, .required = false},
-                {.name = "limit", .type = ArgumentType::UnsignedInteger, .required = false}
+                {.name = "offset", .type = ValueType::UnsignedInteger, .required = false},
+                {.name = "limit", .type = ValueType::UnsignedInteger, .required = false}
             }
         },
         {
@@ -209,19 +209,19 @@ namespace
                 {.name = "path"},
                 {
                     .name = "format",
-                    .type = ArgumentType::Enumeration,
+                    .type = ValueType::Enumeration,
                     .required = false,
                     .allowed_values = {"json", "csv"}
                 },
-                {.name = "include-details", .type = ArgumentType::Boolean, .required = false}
+                {.name = "include-details", .type = ValueType::Boolean, .required = false}
             }
         },
         {
             .name = "adjust",
             .summary = "Adjust a reading.",
             .arguments = {
-                {.name = "offset", .type = ArgumentType::Integer},
-                {.name = "scale", .type = ArgumentType::Float}
+                {.name = "offset", .type = ValueType::Integer},
+                {.name = "scale", .type = ValueType::Float}
             }
         }
     };
@@ -400,7 +400,7 @@ namespace
             .code = ParseErrorCode::InvalidArgumentValue,
             .argument_index = 2,
             .argument_name = "id",
-            .expected_type = ArgumentType::UnsignedInteger
+            .expected_type = ValueType::UnsignedInteger
         };
         const auto actual = parse(positional_commands, {"policies", "show", ""});
 
@@ -413,7 +413,7 @@ namespace
             .code = ParseErrorCode::InvalidArgumentValue,
             .argument_index = 2,
             .argument_name = "scale",
-            .expected_type = ArgumentType::Float
+            .expected_type = ValueType::Float
         };
         const auto actual = parse(positional_commands, {"adjust", "-10", "large"});
 
@@ -426,7 +426,7 @@ namespace
             .code = ParseErrorCode::InvalidArgumentValue,
             .argument_index = 3,
             .argument_name = "id",
-            .expected_type = ArgumentType::UnsignedInteger
+            .expected_type = ValueType::UnsignedInteger
         };
         const auto actual = parse(
             positional_commands, {"policies", "exclusions", "add", "-1", "/var/log/example"}
@@ -442,7 +442,7 @@ namespace
             .code = ParseErrorCode::InvalidArgumentValue,
             .argument_index = 2,
             .argument_name = "format",
-            .expected_type = ArgumentType::Enumeration
+            .expected_type = ValueType::Enumeration
         };
         const auto actual = parse(positional_commands, {"export", "report.csv", "true"});
 
@@ -455,7 +455,7 @@ namespace
             .code = ParseErrorCode::InvalidArgumentValue,
             .argument_index = 3,
             .argument_name = "include-details",
-            .expected_type = ArgumentType::Boolean
+            .expected_type = ValueType::Boolean
         };
         const auto actual = parse(positional_commands, {"export", "report.csv", "csv", "yes"});
 
@@ -468,7 +468,7 @@ namespace
             .code = ParseErrorCode::InvalidArgumentValue,
             .argument_index = 1,
             .argument_name = "offset",
-            .expected_type = ArgumentType::Integer
+            .expected_type = ValueType::Integer
         };
         const auto actual = parse(positional_commands, {"adjust", "bad-offset", "bad-scale"});
 
@@ -481,7 +481,7 @@ namespace
             .code = ParseErrorCode::InvalidArgumentValue,
             .argument_index = 1,
             .argument_name = "offset",
-            .expected_type = ArgumentType::Integer
+            .expected_type = ValueType::Integer
         };
         const auto actual = parse(positional_commands, {"adjust", "bad-offset"});
 

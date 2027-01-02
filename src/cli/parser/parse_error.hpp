@@ -4,7 +4,7 @@
  */
 #pragma once
 
-#include "argument_definition.hpp"
+#include "value_definition.hpp"
 
 #include <cstddef>
 #include <optional>
@@ -34,7 +34,7 @@ namespace cli_parser
         std::optional<std::string> argument_name{};
 
         /// Declared type expected for an invalid value.
-        std::optional<ArgumentType> expected_type{};
+        std::optional<ValueType> expected_type{};
 
         /**
          * @brief Compares two parse errors.
