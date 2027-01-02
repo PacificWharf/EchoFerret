@@ -305,8 +305,8 @@ options and individual collection elements reuse the same
 
 `CommandDefinition::options` stores a `std::vector<OptionDefinition>` in help
 listing order and defaults to an empty vector. Only executable commands may
-declare options. [Option validation](#option-definition-validation) and
-option parsing are still planned.
+declare options. `validate_commands()` checks [option definitions](#option-definition-validation).
+Parsing options from user input is still planned.
 
 Each command explicitly lists the options it accepts. Reuse definitions
 across commands by including them in each list. There is no inheritance.
@@ -344,8 +344,7 @@ group, positional argument and option so help listings are complete.
 Visit definitions in depth-first pre-order, following declaration order
 among siblings. Report every applicable error on a definition before
 visiting its children. Keep the following order so diagnostics follow the
-source and tests can compare the complete error vector directly. This
-order includes the planned option checks.
+source and tests can compare the complete error vector directly.
 
 1. Report `InvalidCommandName` if the name violates the naming rules.
 2. Check for an exact, case-sensitive match with any earlier sibling,
@@ -403,8 +402,8 @@ are three distinct valid choices.
 
 #### Option definition validation
 
-When implementing option checks in `validate_commands()`, report all
-applicable errors for each option in this order. Accept empty summaries.
+For each option, `validate_commands()` accepts empty summaries and reports
+all applicable errors in this order.
 
 1. Report `InvalidOptionName` if the stored name violates the
    [naming rules](#naming-conventions). Both `""` and `"--verbose"` are
@@ -423,10 +422,10 @@ applicable errors for each option in this order. Accept empty summaries.
    Collections support `Integer`, `UnsignedInteger`, `Float`, `Boolean`
    and `Enumeration`.
 6. Reuse the [positional argument checks](#positional-argument-validation)
-   for `allowed_values`. For each collection
-   enumeration choice, check for emptiness and duplicates first, then
+   for `allowed_values`. For each collection enumeration choice, check
+   for emptiness and duplicates first, then
    report `InvalidCollectionAllowedValue` once if it contains a comma or
-   leading or trailing whitespace. [Splitting and trimming](#collection-values)
+   leading or trailing ASCII whitespace. [Splitting and trimming](#collection-values)
    would change these choices. Internal spaces such as `"very high"` are
    valid. Scalar enumerations preserve commas and surrounding whitespace.
 
@@ -661,7 +660,7 @@ paths remain deferred.
 
 1. Accept one element or a comma-separated list in a single argument. Quote the
    whole value in the shell if it contains spaces, as in `--severity "moderate, severe"`.
-2. Split on commas and trim whitespace around each element. Reject empty or
+2. Split on commas and trim ASCII whitespace around each element. Reject empty or
    whitespace-only elements, including those created by leading or trailing commas.
 3. Convert and validate each element according to its declared type. Reject
    duplicates by comparing the resulting typed values. Identify the option and
