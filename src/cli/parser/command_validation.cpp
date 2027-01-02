@@ -4,9 +4,10 @@
  */
 #include "command_validation.hpp"
 
+#include "name_validation.hpp"
+
 #include <cstddef>
 #include <optional>
-#include <regex>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -48,17 +49,6 @@ namespace cli_parser
                 });
             }
         };
-
-        /**
-         * @brief Checks a command, argument or option name against the lowercase ASCII rules.
-         * @param[in] name The name as declared.
-         * @return True if the entire name matches the naming pattern.
-         */
-        bool is_valid_name(const std::string& name)
-        {
-            static const std::regex pattern{"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"};
-            return std::regex_match(name, pattern);
-        }
 
         /**
          * @brief Checks whether splitting and trimming would change an enumeration choice.
@@ -166,7 +156,7 @@ namespace cli_parser
             {
                 const auto& argument = arguments[i];
 
-                if (!is_valid_name(argument.name))
+                if (!detail::is_valid_name(argument.name))
                 {
                     state.add_error(DefinitionErrorCode::InvalidArgumentName, i);
                 }
@@ -209,7 +199,7 @@ namespace cli_parser
             {
                 const auto& option = options[i];
 
-                if (!is_valid_name(option.name))
+                if (!detail::is_valid_name(option.name))
                 {
                     state.add_error(DefinitionErrorCode::InvalidOptionName, std::nullopt, i);
                 }
@@ -274,7 +264,7 @@ namespace cli_parser
                 state.command_path.push_back(command.name);
                 state.command_index_path.push_back(i);
 
-                if (!is_valid_name(command.name))
+                if (!detail::is_valid_name(command.name))
                 {
                     state.add_error(DefinitionErrorCode::InvalidCommandName);
                 }
