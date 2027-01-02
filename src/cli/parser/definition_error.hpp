@@ -17,13 +17,22 @@ namespace cli_parser
         InvalidCommandName,      ///< The name violates the command naming rules.
         DuplicateCommandName,    ///< An earlier sibling has the same name.
         ArgumentsOnCommandGroup, ///< A group declares positional arguments.
+        OptionsOnCommandGroup,   ///< A group declares options.
 
         InvalidArgumentName,           ///< The argument name violates the naming rules.
         DuplicateArgumentName,         ///< An earlier argument has the same name.
         RequiredArgumentAfterOptional, ///< A required argument follows an optional one.
 
+        InvalidOptionName,               ///< The option name violates the naming rules.
+        DuplicateOptionName,             ///< An earlier option has the same name.
+        OptionNameConflictsWithArgument, ///< A positional argument has the same name.
+        UnexpectedOptionValueDefinition, ///< A flag declares a value definition.
+        MissingOptionValueDefinition,    ///< A scalar or collection lacks a value definition.
+        UnsupportedCollectionType,       ///< The element type cannot be used in a collection.
+        InvalidCollectionAllowedValue,   ///< A choice contains a comma or outer whitespace.
+
         MissingAllowedValues,    ///< An enumeration declares no allowed values.
-        UnexpectedAllowedValues, ///< A different argument type declares allowed values.
+        UnexpectedAllowedValues, ///< A non-enumeration declares allowed values.
         DuplicateAllowedValue,   ///< An earlier enumeration value has the same spelling.
         EmptyAllowedValue        ///< An enumeration value is an empty string.
     };
@@ -40,16 +49,19 @@ namespace cli_parser
         /// registry and continuing through each parent's subcommands.
         std::vector<std::size_t> definition_path;
 
-        /// Zero-based position in the command's arguments, absent for command errors.
+        /// Zero-based position in the command's arguments for an argument error.
         std::optional<std::size_t> argument_index{};
 
-        /// Zero-based position in that argument's allowed_values, if a specific value failed.
+        /// Zero-based position in the command's options for an option error.
+        std::optional<std::size_t> option_index{};
+
+        /// Zero-based position in the argument or option's allowed_values, if applicable.
         std::optional<std::size_t> allowed_value_index{};
 
         /**
          * @brief Compares two command definition errors.
          * @param[in] other The error to compare against.
-         * @return True if the code, both paths and both optional indices match.
+         * @return True if the code, both paths and all optional indices match.
          */
         bool operator==(const DefinitionError& other) const = default;
     };

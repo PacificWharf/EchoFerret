@@ -303,14 +303,17 @@ options and individual collection elements reuse the same
 
 #### Option definitions
 
-The planned `CommandDefinition::options` member is a
-`std::vector<OptionDefinition>` in help listing order. Only executable
-commands may declare options. Reject option declarations on command groups.
+`CommandDefinition::options` stores a `std::vector<OptionDefinition>` in help
+listing order and defaults to an empty vector. Only executable commands may
+declare options. [Option validation](#option-definition-validation) and
+option parsing are still planned.
+
 Each command explicitly lists the options it accepts. Reuse definitions
 across commands by including them in each list. There is no inheritance.
 
-Use one `OptionDefinition` for all three kinds. Store the `name` without
-the `--` prefix and include a `summary` for help. Default `kind` to
+Use one [`OptionDefinition`](src/cli/parser/option_definition.hpp) for all
+three kinds. Store the `name` without the `--` prefix and include a
+`summary` for help. Default `kind` to
 `OptionKind::Flag` and leave the `std::optional<ValueDefinition>` field
 `value` empty. Validate the following combinations when checking the registry.
 
@@ -341,17 +344,21 @@ group, positional argument and option so help listings are complete.
 Visit definitions in depth-first pre-order, following declaration order
 among siblings. Report every applicable error on a definition before
 visiting its children. Keep the following order so diagnostics follow the
-source and tests can compare the complete error vector directly.
+source and tests can compare the complete error vector directly. This
+order includes the planned option checks.
 
 1. Report `InvalidCommandName` if the name violates the naming rules.
 2. Check for an exact, case-sensitive match with any earlier sibling,
    even if the name is invalid. Report `DuplicateCommandName` once for
    each occurrence after the first.
-3. Report `ArgumentsOnCommandGroup` once if the command declares both
-   positional arguments and subcommands.
+3. For a group, report `ArgumentsOnCommandGroup` once if it declares
+   positional arguments, then `OptionsOnCommandGroup` once if it declares
+   options.
 4. Check each [argument definition](#positional-argument-validation) in
    declaration order, even on a group.
-5. Visit all subcommands, even under invalid or duplicate parents, before
+5. Check each [option definition](#option-definition-validation) in
+   declaration order, even on a group.
+6. Visit all subcommands, even under invalid or duplicate parents, before
    moving to the next sibling. Return errors in traversal order without
    sorting them afterward.
 
@@ -390,19 +397,52 @@ the following order before moving to the next argument.
    for each exact repeat after the first. Both apply to a repeated empty
    string.
 
-Enumeration values may be any nonempty strings. Compare them without
+Positional enumeration values may be any nonempty strings. Compare them without
 trimming or changing case. For example, `"JSON"`, `"json"` and `"read/write"`
 are three distinct valid choices.
 
-Keep both command paths on every error. Use the two optional indices in
-`DefinitionError` to locate the problem within that command's metadata.
-Both indices start at zero. An absent index means that level does not apply.
+#### Option definition validation
 
-| Error location | `argument_index` | `allowed_value_index` |
-| --- | --- | --- |
-| Command or group, including `ArgumentsOnCommandGroup` | Absent | Absent |
-| Argument or its list as a whole | Position in `arguments` | Absent |
-| Individual enumeration value | Position in `arguments` | Position in `allowed_values` |
+When implementing option checks in `validate_commands()`, report all
+applicable errors for each option in this order. Accept empty summaries.
+
+1. Report `InvalidOptionName` if the stored name violates the
+   [naming rules](#naming-conventions). Both `""` and `"--verbose"` are
+   invalid. Store `"verbose"` instead.
+2. Report `DuplicateOptionName` for each exact, case-sensitive repeat
+   within the command, even across option kinds or for invalid names.
+   Different commands may reuse a name.
+3. Report `OptionNameConflictsWithArgument` once per option whose name
+   exactly matches a positional argument on the same command. For example,
+   declaring both a positional `format` and an option `--format` makes
+   references to `format` ambiguous.
+4. Report `UnexpectedOptionValueDefinition` for a flag with a `value`, or
+   `MissingOptionValueDefinition` for a scalar or collection without one.
+   If a definition is present, continue checking it even on a flag.
+5. Report `UnsupportedCollectionType` for a collection of `String` values.
+   Collections support `Integer`, `UnsignedInteger`, `Float`, `Boolean`
+   and `Enumeration`.
+6. Reuse the [positional argument checks](#positional-argument-validation)
+   for `allowed_values`. For each collection
+   enumeration choice, check for emptiness and duplicates first, then
+   report `InvalidCollectionAllowedValue` once if it contains a comma or
+   leading or trailing whitespace. [Splitting and trimming](#collection-values)
+   would change these choices. Internal spaces such as `"very high"` are
+   valid. Scalar enumerations preserve commas and surrounding whitespace.
+
+#### Definition error locations
+
+Keep both command paths on every error. The three optional indices in
+`DefinitionError` are zero-based. A name conflict points to the option
+that reused the positional argument's name.
+
+| Error location | `argument_index` | `option_index` | `allowed_value_index` |
+| --- | --- | --- | --- |
+| Command or group, including placement errors | Absent | Absent | Absent |
+| Argument or its list as a whole | Position in `arguments` | Absent | Absent |
+| Option or its list as a whole | Absent | Position in `options` | Absent |
+| Argument enumeration choice | Position in `arguments` | Absent | Position in `allowed_values` |
+| Option enumeration choice | Absent | Position in `options` | Position in `allowed_values` |
 
 ### Parser results and dispatch
 
@@ -614,10 +654,10 @@ out of parser metadata.
 ### Collection values
 
 Option metadata determines whether a value is a scalar or a collection. Preserve
-commas in scalar strings such as `--output-file "Reports, 2026.csv"`. Support
-comma-separated collections only for types whose elements cannot contain commas,
-such as integers and enumerations. Collections of arbitrary strings and paths
-remain deferred.
+commas in scalar strings such as `--output-file "Reports, 2026.csv"`. Restrict
+collections to the [supported element types](#option-definition-validation)
+so commas always separate elements. Collections of arbitrary strings and
+paths remain deferred.
 
 1. Accept one element or a comma-separated list in a single argument. Quote the
    whole value in the shell if it contains spaces, as in `--severity "moderate, severe"`.
@@ -846,8 +886,11 @@ preservation of string values.
 
 Check that registered names follow the naming rules. Cover invalid ordering, case
 mismatches, missing values, unsupported syntax and repeated flags or options.
-Test that registry validation rejects options on groups, value definitions
-on flags and missing value definitions on scalar or collection options.
+For [option definition validation](#option-definition-validation), compare
+the full error vector, including order and indices. Cover group placement,
+invalid and conflicting names, mismatched kinds and value definitions,
+unsupported collection types and invalid enumeration choices. Check that
+scalar enumerations still accept commas and surrounding whitespace.
 Verify that reordering flags produces equal results, an omitted flag is absent,
 and a supplied Boolean `false` remains distinguishable from an omitted option.
 For collections, test duplicates after type conversion as well as after trimming.

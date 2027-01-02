@@ -5,6 +5,7 @@
 #pragma once
 
 #include "argument_definition.hpp"
+#include "option_definition.hpp"
 
 #include <string>
 #include <vector>
@@ -20,6 +21,9 @@ namespace cli_parser
 
         /// Positional arguments in declaration order. Leave empty for command groups.
         std::vector<ArgumentDefinition> arguments{};
+
+        /// Options in help listing order. Leave empty for command groups.
+        std::vector<OptionDefinition> options{};
 
         /// Immediate subcommands in the order they should appear in help.
         std::vector<CommandDefinition> subcommands{};
