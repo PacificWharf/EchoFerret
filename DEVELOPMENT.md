@@ -306,7 +306,7 @@ options and individual collection elements reuse the same
 `CommandDefinition::options` stores a `std::vector<OptionDefinition>` in help
 listing order and defaults to an empty vector. Only executable commands may
 declare options. `validate_commands()` checks [option definitions](#option-definition-validation).
-Parsing options from user input is still planned.
+The parser accepts flags. Scalar and collection option parsing is still planned.
 
 Each command explicitly lists the options it accepts. Reuse definitions
 across commands by including them in each list. There is no inheritance.
@@ -454,8 +454,9 @@ daemon or application state.
 argument views by const vector reference to avoid copying either collection.
 The parser resolves case-sensitive command paths, including groups invoked
 alone, and converts positional arguments for executable commands. An empty
-argument list succeeds with an empty path. Until option parsing is available,
-the first token left after positional parsing produces `UnexpectedArgument`.
+argument list succeeds with an empty path. After positional arguments, the
+parser accepts flags declared on the selected command. Registered scalar
+and collection options currently produce `UnexpectedArgument`.
 The CLI still uses its own argument checks. Once integrated, it will interpret
 an empty path as a request for general help.
 
@@ -466,8 +467,8 @@ result directly, including which of the two alternatives it holds.
 - **Parsed command** — [`ParsedCommand`](src/cli/parser/parsed_command.hpp)
   stores the ordered command path and typed positional arguments keyed by
   their declared names. Its three option containers default to empty.
-  Once option parsing is available, record only supplied options, using
-  their declared names without `--`. The application applies defaults.
+  Record only supplied options, using their declared names without `--`.
+  The application applies defaults.
 - **Parse error** — Stop at the first error. Later arguments may depend on a
   command the parser could not resolve. For command lookup errors and unexpected
   arguments, return a [`ParseError`](src/cli/parser/parse_error.hpp) with a
@@ -570,8 +571,9 @@ offending argument or option without exposing sensitive values.
 
 #### Option parsing errors
 
-[`ParseError`](src/cli/parser/parse_error.hpp) defines the following errors
-for the planned option parser. Return only the first error. Count
+[`ParseError`](src/cli/parser/parse_error.hpp) defines the following errors.
+The parser reports unknown options, invalid syntax and duplicate flags.
+Value and collection errors are planned. Return only the first error. Count
 `argument_index` from zero after the executable name. For a collection,
 `element_index` starts at zero within the value token and counts empty
 elements. Leave unrelated fields empty.
@@ -602,20 +604,20 @@ that excludes `banana` would produce `InvalidOptionValue` with
 
 ### Flag handling
 
-When implementing option parsing, store supplied flag names in
-`ParsedCommand::flags` as a `std::unordered_set<std::string>`. Flag order
-has no meaning. Reject a repeated flag at its second occurrence even though
-the set can only store each name once.
+The parser stores supplied flag names in `ParsedCommand::flags` as a
+`std::unordered_set<std::string>`. Flag order has no meaning. A second
+occurrence produces `DuplicateOption` at the repeated token's index.
 
 The application checks presence with expressions such as
 `flags.contains("verbose")` and decides what each flag does. The parser
 keeps `no-output` intact and gives the `no-` prefix no special meaning.
 
-| Example input | Planned parser result |
+| Example input | Parser result |
 | --- | --- |
 | `--verbose --no-output` | The flag set contains `verbose` and `no-output` |
 | `--no-output --verbose` | The same flag set |
-| `--enabled false` | The scalar option `enabled` holds Boolean `false` |
+| `--verbose false` | `UnexpectedArgument` at `false` because flags take no value |
+| `--enabled false` | Planned for scalar options. Store Boolean `false` under `enabled`. |
 
 ### Positional arguments
 
@@ -647,9 +649,8 @@ with its declared name and no input index. If conversion fails, return
 index, excluding the executable name. Never skip an optional argument to
 try a later definition. Report the first extra value as `UnexpectedArgument`.
 
-For a command declaring `<first> <second> [third] [fourth]` as integers,
-the following examples illustrate the planned behavior once the parser
-supports a registered `--verbose` flag.
+The following examples assume a command with integer arguments
+`<first> <second> [third] [fourth]` and a registered `--verbose` flag.
 
 | Input after the command path | Expected result |
 | --- | --- |

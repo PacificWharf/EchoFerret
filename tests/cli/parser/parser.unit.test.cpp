@@ -572,11 +572,11 @@ namespace
         EXPECT_EQ(expected, actual);
     }
 
-    // Until option parsing is implemented, report the first unconsumed option.
-    TEST(OptionBoundaryTest, RejectsAnOptionBeforeAnyOptionalArguments)
+    // These commands declare no options. A well-formed option still ends positional input.
+    TEST(OptionBoundaryTest, ReportsUnknownOptionBeforeAnyOptionalArguments)
     {
         const ParseResult expected = ParseError{
-            .code = ParseErrorCode::UnexpectedArgument,
+            .code = ParseErrorCode::UnknownOption,
             .argument_index = 1
         };
         const auto actual = parse(positional_commands, {"list", "--verbose"});
@@ -587,7 +587,7 @@ namespace
     TEST(OptionBoundaryTest, StopsBetweenOptionalArguments)
     {
         const ParseResult expected = ParseError{
-            .code = ParseErrorCode::UnexpectedArgument,
+            .code = ParseErrorCode::UnknownOption,
             .argument_index = 2
         };
         const auto actual = parse(positional_commands, {"list", "10", "--verbose", "25"});
@@ -595,10 +595,10 @@ namespace
         EXPECT_EQ(expected, actual);
     }
 
-    TEST(OptionBoundaryTest, RejectsTheFirstOptionAfterAllPositionalArguments)
+    TEST(OptionBoundaryTest, ReportsFirstUnknownOptionAfterAllPositionalArguments)
     {
         const ParseResult expected = ParseError{
-            .code = ParseErrorCode::UnexpectedArgument,
+            .code = ParseErrorCode::UnknownOption,
             .argument_index = 3
         };
         const auto actual = parse(
@@ -607,4 +607,189 @@ namespace
 
         EXPECT_EQ(expected, actual);
     }
+
+    /// Test-only commands with flags scoped to individual executable commands.
+    const std::vector<CommandDefinition> flag_commands{
+        {
+            .name = "status",
+            .summary = "Report status.",
+            .options = {{.name = "verbose"}, {.name = "no-output"}}
+        },
+        {
+            .name = "policies",
+            .summary = "Manage policies.",
+            .subcommands = {
+                {
+                    .name = "show",
+                    .summary = "Show a policy.",
+                    .arguments = {
+                        {.name = "id", .value = {.type = ValueType::UnsignedInteger}},
+                        {.name = "field", .required = false}
+                    },
+                    .options = {{.name = "verbose"}}
+                },
+                {
+                    .name = "list",
+                    .summary = "List policies.",
+                    .options = {{.name = "include-disabled"}}
+                }
+            }
+        }
+    };
+
+    TEST(FlagParsingTest, LeavesOmittedFlagsAbsent)
+    {
+        const ParseResult expected = ParsedCommand{.command_path = {"status"}};
+        const auto actual = parse(flag_commands, {"status"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(FlagParsingTest, PreservesTheNoPrefixWithoutAssigningABoolean)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"status"},
+            .flags = {"no-output"}
+        };
+        const auto actual = parse(flag_commands, {"status", "--no-output"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(FlagParsingTest, RecordsTheSameFlagsInEitherOrder)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"status"},
+            .flags = {"verbose", "no-output"}
+        };
+
+        EXPECT_EQ(expected, parse(flag_commands, {"status", "--verbose", "--no-output"}));
+        EXPECT_EQ(expected, parse(flag_commands, {"status", "--no-output", "--verbose"}));
+    }
+
+    TEST(FlagParsingTest, AllowsAFlagInPlaceOfAnOmittedOptionalArgument)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"policies", "show"},
+            .positional_arguments = {{"id", std::uint64_t{20}}},
+            .flags = {"verbose"}
+        };
+        const auto actual = parse(flag_commands, {"policies", "show", "20", "--verbose"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(FlagParsingTest, AcceptsAFlagAfterAllPositionalArguments)
+    {
+        const ParseResult expected = ParsedCommand{
+            .command_path = {"policies", "show"},
+            .positional_arguments = {{"id", std::uint64_t{20}}, {"field", std::string{"name"}}},
+            .flags = {"verbose"}
+        };
+        const auto actual = parse(flag_commands, {"policies", "show", "20", "name", "--verbose"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(FlagParsingTest, ReportsMissingRequiredArgumentBeforeARegisteredFlag)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::MissingRequiredArgument,
+            .argument_name = "id"
+        };
+        const auto actual = parse(flag_commands, {"policies", "show", "--verbose"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(FlagParsingTest, RejectsAFlagBeforeTheSubcommand)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::UnknownSubcommand,
+            .argument_index = 1
+        };
+        const auto actual = parse(flag_commands, {"policies", "--verbose", "show", "20"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(FlagParsingTest, RejectsAFlagDeclaredOnlyOnASiblingCommand)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::UnknownOption,
+            .argument_index = 3
+        };
+        const auto actual = parse(flag_commands, {"policies", "show", "20", "--include-disabled"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(FlagParsingTest, ReportsTheFirstUnknownFlagAfterAValidFlag)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::UnknownOption,
+            .argument_index = 2
+        };
+        const auto actual = parse(flag_commands, {"status", "--verbose", "--other", "--verbose"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(FlagParsingTest, ReportsTheSecondOccurrenceEvenWithAnInterveningFlag)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::DuplicateOption,
+            .argument_index = 3,
+            .option_name = "verbose"
+        };
+        const auto actual = parse(
+            flag_commands, {"status", "--verbose", "--no-output", "--verbose", "--other"}
+        );
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(FlagParsingTest, RejectsAnExplicitBooleanAfterAFlag)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::UnexpectedArgument,
+            .argument_index = 2
+        };
+        const auto actual = parse(flag_commands, {"status", "--verbose", "false"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    TEST(FlagParsingTest, DoesNotResumeOptionalArgumentsAfterAFlag)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::UnexpectedArgument,
+            .argument_index = 4
+        };
+        const auto actual = parse(flag_commands, {"policies", "show", "20", "--verbose", "name"});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    /// Each input is malformed before the parser can look up a declared option.
+    class InvalidFlagSyntaxTest : public ::testing::TestWithParam<std::string>
+    {
+    };
+
+    TEST_P(InvalidFlagSyntaxTest, ReportsTheMalformedTokenWithoutAnOptionName)
+    {
+        const ParseResult expected = ParseError{
+            .code = ParseErrorCode::InvalidOptionSyntax,
+            .argument_index = 1
+        };
+        const auto actual = parse(flag_commands, {"status", GetParam()});
+
+        EXPECT_EQ(expected, actual);
+    }
+
+    INSTANTIATE_TEST_SUITE_P(
+        FlagSyntax,
+        InvalidFlagSyntaxTest,
+        ::testing::Values("-v", "--", "---verbose", "--Verbose", "--no_output", "--verbose=true")
+    );
 }

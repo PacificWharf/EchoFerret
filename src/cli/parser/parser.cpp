@@ -1,10 +1,11 @@
 /**
  * @file
- * @brief Resolves command paths and parses their positional arguments.
+ * @brief Resolves command paths and parses positional arguments and flags.
  */
 #include "parser.hpp"
 
 #include "argument_conversion.hpp"
+#include "name_validation.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -71,6 +72,69 @@ namespace cli_parser
 
             return std::nullopt;
         }
+
+        /**
+         * @brief Parses one option after the positional arguments.
+         * @param[in] command The selected executable command.
+         * @param[in,out] state Points to an available token and records supplied flags.
+         * @return An error at the current token or std::nullopt after consuming it.
+         */
+        std::optional<ParseError> parse_option(
+            const CommandDefinition& command,
+            ParseState& state
+        )
+        {
+            const auto token = state.arguments[state.index];
+            if (!token.starts_with("--"))
+            {
+                return ParseError{
+                    .code = token.starts_with('-') ? ParseErrorCode::InvalidOptionSyntax
+                                                   : ParseErrorCode::UnexpectedArgument,
+                    .argument_index = state.index
+                };
+            }
+
+            // Option definitions store the name without "--". The view borrows the input.
+            const auto name = token.substr(2);
+            if (!detail::is_valid_name(name))
+            {
+                return ParseError{
+                    .code = ParseErrorCode::InvalidOptionSyntax,
+                    .argument_index = state.index
+                };
+            }
+
+            const auto match = std::ranges::find(command.options, name, &OptionDefinition::name);
+            if (match == command.options.end())
+            {
+                return ParseError{
+                    .code = ParseErrorCode::UnknownOption,
+                    .argument_index = state.index
+                };
+            }
+
+            // Scalar and collection options still need their own value handling.
+            if (match->kind != OptionKind::Flag)
+            {
+                return ParseError{
+                    .code = ParseErrorCode::UnexpectedArgument,
+                    .argument_index = state.index
+                };
+            }
+
+            // insert().second is false when the set already contains this flag.
+            if (!state.result.flags.insert(match->name).second)
+            {
+                return ParseError{
+                    .code = ParseErrorCode::DuplicateOption,
+                    .argument_index = state.index,
+                    .option_name = match->name
+                };
+            }
+
+            ++state.index;
+            return std::nullopt;
+        }
     }
 
     ParseResult parse(
@@ -108,20 +172,20 @@ namespace cli_parser
                 {
                     return std::move(*error);
                 }
+
+                // Once options begin, never resume positional parsing.
+                while (state.index < state.arguments.size())
+                {
+                    if (auto error = parse_option(*match, state))
+                    {
+                        return std::move(*error);
+                    }
+                }
                 break;
             }
 
             // Search only the matched command's children for the next argument.
             candidates = match->subcommands;
-        }
-
-        // Until option parsing is available, reject any unconsumed input.
-        if (state.index < state.arguments.size())
-        {
-            return ParseError{
-                .code = ParseErrorCode::UnexpectedArgument,
-                .argument_index = state.index
-            };
         }
 
         return std::move(state.result);
