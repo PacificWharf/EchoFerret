@@ -8,6 +8,7 @@
 
 #include <map>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace cli_parser
@@ -16,10 +17,19 @@ namespace cli_parser
     struct ParsedCommand
     {
         /// Command names in order, from the top-level command to the selected subcommand.
-        std::vector<std::string> command_path;
+        std::vector<std::string> command_path{};
 
         /// Converted positional values keyed by argument name. Omitted arguments have no entry.
         std::map<std::string, ArgumentValue> positional_arguments{};
+
+        /// Supplied flag names without the "--" prefix. Only presence matters.
+        std::unordered_set<std::string> flags{};
+
+        /// Converted scalar values keyed by option name without the "--" prefix.
+        std::map<std::string, ArgumentValue> scalar_options{};
+
+        /// Converted elements in input order, keyed by option name without the "--" prefix.
+        std::map<std::string, std::vector<ArgumentValue>> collection_options{};
 
         /**
          * @brief Compares two parsed commands.

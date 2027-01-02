@@ -463,26 +463,34 @@ Return a [`ParseResult`](src/cli/parser/parse_result.hpp), an alias for
 `std::variant<ParsedCommand, ParseError>`. Tests can compare the entire
 result directly, including which of the two alternatives it holds.
 
-- **Parsed command** — Keep the ordered command path and typed positional
-  arguments keyed by their declared names. Once option parsing is available,
-  store typed scalar and collection values by option name and record flag
-  presence separately. Omit the `--` prefix from both. Include only what
-  the user supplied so the application can apply defaults.
+- **Parsed command** — [`ParsedCommand`](src/cli/parser/parsed_command.hpp)
+  stores the ordered command path and typed positional arguments keyed by
+  their declared names. Its three option containers default to empty.
+  Once option parsing is available, record only supplied options, using
+  their declared names without `--`. The application applies defaults.
 - **Parse error** — Stop at the first error. Later arguments may depend on a
   command the parser could not resolve. For command lookup errors and unexpected
   arguments, return a [`ParseError`](src/cli/parser/parse_error.hpp) with a
   machine-readable code and the zero-based index of the offending argument,
-  excluding the executable name. Keep diagnostic wording and exit codes in the CLI.
+  excluding the executable name. Keep raw input out of the error object.
+  The CLI handles diagnostic wording and exit codes.
+
+| `ParsedCommand` field | Type | Meaning |
+| --- | --- | --- |
+| `flags` | `std::unordered_set<std::string>` | Presence only, independent of input order. |
+| `scalar_options` | `std::map<std::string, ArgumentValue>` | One typed value per supplied scalar option. |
+| `collection_options` | `std::map<std::string, std::vector<ArgumentValue>>` | Typed elements in input order, even for a single element. |
 
 With option support, the planned command
 `echoferret policies show 20 --verbose --format json` would yield these values.
 
 | Field | Expected data |
 | --- | --- |
-| Command path | `["policies", "show"]` |
-| Positional arguments | `id` is the integer `20` |
-| Flags | The set contains `verbose` |
-| Options | `format` is the string `"json"` |
+| `command_path` | `["policies", "show"]` |
+| `positional_arguments` | `id` is the integer `20` |
+| `flags` | The set contains `verbose` |
+| `scalar_options` | `format` is the string `"json"` |
+| `collection_options` | Empty |
 
 The CLI handles the result. It formats errors, selects the process exit code
 and dispatches validated commands to their handlers. Keep help behavior in the
@@ -559,6 +567,38 @@ positional arguments are allowed.
 Validate all input before invoking the requested operation. On a usage error,
 the CLI writes a diagnostic to standard error and returns 2. Identify the
 offending argument or option without exposing sensitive values.
+
+#### Option parsing errors
+
+[`ParseError`](src/cli/parser/parse_error.hpp) defines the following errors
+for the planned option parser. Return only the first error. Count
+`argument_index` from zero after the executable name. For a collection,
+`element_index` starts at zero within the value token and counts empty
+elements. Leave unrelated fields empty.
+
+| Error code | When to report it | Token at `argument_index` |
+| --- | --- | --- |
+| `UnknownOption` | A well-formed option is absent from the selected command. | Unknown option |
+| `InvalidOptionSyntax` | The option uses unsupported syntax such as `--format=json`. | Malformed option |
+| `DuplicateOption` | A flag or option repeats. Check before consuming its value. | Second occurrence |
+| `MissingOptionValue` | Input ends or the next token begins with `--`. | Option missing its value |
+| `InvalidOptionValue` | A scalar or collection element fails conversion or enumeration matching. | Value token |
+| `EmptyCollectionElement` | An element is empty after trimming. | Collection value token |
+| `DuplicateCollectionElement` | An element repeats an earlier typed value after conversion. | Collection value token |
+
+Set `option_name` to the declared name without `--` for a recognized option.
+Leave it empty for unknown or malformed options. Reserve `argument_name`
+for positional arguments. Set `expected_type` only for conversion failures.
+Include `element_index` for invalid, empty or duplicate elements, pointing
+to the second occurrence for a duplicate. A misplaced positional token
+after options begin still produces `UnexpectedArgument`.
+
+For example, `echoferret findings list --limit --verbose` would report
+`MissingOptionValue` at index `2` for `limit`. With
+`echoferret findings list --severity low,banana,high`, an enumeration
+that excludes `banana` would produce `InvalidOptionValue` with
+`argument_index = 3`, `option_name = "severity"`,
+`expected_type = ValueType::Enumeration` and `element_index = 1`.
 
 ### Flag handling
 
